@@ -16,10 +16,11 @@ pub struct Catalog {
     artist_by_id: HashMap<String, u32>,
     /// token -> track indices (title/artist/album/genre/language)
     inverted: HashMap<String, Vec<u32>>,
-    /// token -> album indices
+    /// token -> album indices (prefix search without scanning every album)
     album_index: HashMap<String, Vec<u32>>,
     /// token -> artist indices
     artist_index: HashMap<String, Vec<u32>>,
+    /// every indexed token, sorted — the candidate list for prefix queries
     vocab: Vec<String>,
 }
 
@@ -90,8 +91,14 @@ impl Catalog {
             Self::add_doc(&mut artist_index, &format!("{} {}", a.name, a.genres.join(" ")), i as u32);
         }
 
-        let mut vocab: Vec<String> = inverted.keys().cloned().collect();
+        let mut vocab: Vec<String> = inverted
+            .keys()
+            .chain(album_index.keys())
+            .chain(artist_index.keys())
+            .cloned()
+            .collect();
         vocab.sort_unstable();
+        vocab.dedup();
 
         Catalog {
             tracks,
@@ -183,22 +190,40 @@ impl Catalog {
             .collect()
     }
 
+    /// Candidate doc indices for a query: for every query token, the posting
+    /// lists of all indexed tokens that start with it (prefix expansion).
+    /// Touches only the matching posting lists — never the whole catalog.
+    fn candidates(&self, index: &HashMap<String, Vec<u32>>, q: &str) -> HashMap<u32, i32> {
+        let mut scores: HashMap<u32, i32> = HashMap::new();
+        for word in norm(q).split_whitespace() {
+            let start = self.vocab.partition_point(|t| t.as_str() < word);
+            for token in self.vocab[start..].iter() {
+                if !token.starts_with(word) {
+                    break;
+                }
+                let weight = if token == word { 3 } else { 1 };
+                for doc in index.get(token).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    *scores.entry(*doc).or_insert(0) += weight;
+                }
+            }
+        }
+        scores
+    }
+
     pub fn search_albums(&self, q: &str, limit: usize) -> Vec<&Album> {
-        let ql = norm(q);
-        if ql.trim().is_empty() {
+        let normalized = norm(q);
+        let ql = normalized.trim();
+        if ql.is_empty() {
             return Vec::new();
         }
-        let mut out: Vec<(&Album, i32)> = self
-            .albums
-            .iter()
-            .filter_map(|a| {
-                let hay = norm(&format!("{} {}", a.title, a.artist));
-                if hay.contains(ql.trim()) {
-                    let bonus = if norm(&a.title).starts_with(ql.trim()) { 100 } else { 0 };
-                    Some((a, bonus))
-                } else {
-                    None
-                }
+        let scores = self.candidates(&self.album_index, q);
+        let mut out: Vec<(&Album, i32)> = scores
+            .into_iter()
+            .map(|(i, score)| {
+                let a = &self.albums[i as usize];
+                // A title that starts with the query wins the top spot.
+                let bonus = if norm(&a.title).starts_with(ql) { 100 } else { 0 };
+                (a, score + bonus)
             })
             .collect();
         out.sort_by(|a, b| b.1.cmp(&a.1));
@@ -206,22 +231,15 @@ impl Catalog {
     }
 
     pub fn search_artists(&self, q: &str, limit: usize) -> Vec<&Artist> {
-        let ql = norm(q);
-        if ql.trim().is_empty() {
+        if norm(q).trim().is_empty() {
             return Vec::new();
         }
-        let mut out: Vec<(&Artist, i32)> = self
-            .artists
-            .iter()
-            .filter_map(|a| {
-                if norm(&a.name).contains(ql.trim()) {
-                    Some((a, 0))
-                } else {
-                    None
-                }
-            })
+        let scores = self.candidates(&self.artist_index, q);
+        let mut out: Vec<(&Artist, i32)> = scores
+            .into_iter()
+            .map(|(i, score)| (&self.artists[i as usize], score))
             .collect();
-        out.sort_by(|a, b| b.0.monthly_listeners.cmp(&a.0.monthly_listeners));
+        out.sort_by(|a, b| b.1.cmp(&a.1).then(b.0.monthly_listeners.cmp(&a.0.monthly_listeners)));
         out.into_iter().take(limit).map(|(a, _)| a).collect()
     }
 

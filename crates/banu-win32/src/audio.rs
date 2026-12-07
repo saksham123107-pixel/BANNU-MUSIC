@@ -55,6 +55,7 @@ pub fn load_wav(path: &std::path::Path) -> Option<Song> {
                 bytes[body + 7],
             ]);
             bits = u16::from_le_bytes([bytes[body + 14], bytes[body + 15]]);
+            const WAVE_FORMAT_PCM: u16 = 1;
             if tag != WAVE_FORMAT_PCM || bits != 16 {
                 return None;
             }
@@ -91,7 +92,7 @@ pub fn load_wav(path: &std::path::Path) -> Option<Song> {
             let idx = src as usize;
             let frac = src - idx as f64;
             let a = *mono.get(idx).unwrap_or(&0) as f64;
-            let b = *mono.get(idx + 1).unwrap_or(&a) as f64;
+            let b = *mono.get(idx + 1).unwrap_or(&(a as i16)) as f64;
             out.push((a + (b - a) * frac) as i16);
         }
         mono = out;

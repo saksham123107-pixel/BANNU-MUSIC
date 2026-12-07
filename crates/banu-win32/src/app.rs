@@ -434,7 +434,6 @@ impl App {
         // ── main area ──
         let mx = SIDEBAR_W;
         let mw = w - SIDEBAR_W;
-        let mut y = 0;
 
         // top bar with search box
         canvas.text(
@@ -475,7 +474,8 @@ impl App {
             gdi::DT_RIGHT,
         );
 
-        y = 74;
+        // Everything below the top bar.
+        let y = 74;
 
         match self.view {
             View::Home => self.paint_home(canvas, mx, y, mw),

@@ -1,7 +1,7 @@
 //! Unit tests for the desktop app's own logic. They run on any host, so the
 //! Windows CI job proves the app works, not just that it links.
 
-use crate::app::{Action, App, Surface, View};
+use crate::app::{Action, App, View};
 use crate::audio;
 use crate::gdi::Recorder;
 use std::path::PathBuf;

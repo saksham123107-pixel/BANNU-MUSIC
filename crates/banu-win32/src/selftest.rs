@@ -6,7 +6,7 @@
 //! through the headless canvas. Any panic, empty frame or broken click fails
 //! the build, and the numbers it prints are the real ones (no mocks).
 
-use crate::app::{App, Surface, View};
+use crate::app::{App, View};
 use crate::audio;
 use crate::gdi::Recorder;
 
