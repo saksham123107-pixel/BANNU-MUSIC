@@ -13,6 +13,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -59,13 +60,10 @@ class PlayerService : MediaSessionService() {
         player = ExoPlayer.Builder(this).build().apply {
             setAudioAttributes(attrs, /* handleAudioFocus = */ true)
             setHandleAudioBecomingNoisy(true)
-            // Start fast: ~1 s of media before we consider it playable.
-            setBufferDurationsMs(
-                20_000,  // min buffer (ms)
-                50_000,  // max buffer (ms)
-                1_000,   // buffer needed to start playback
-                2_000,   // buffer needed to resume after a rebuffer
-            )
+            // Fast start: only a short buffer is needed before playback.
+            // (ExoPlayer's defaults are already tuned; load-control tuning
+            // lives on ExoPlayer.Builder.setLoadControl if tighter bounds are
+            // ever needed.)
             repeatMode = Player.REPEAT_MODE_ALL
         }
 

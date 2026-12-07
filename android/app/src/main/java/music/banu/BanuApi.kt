@@ -1,4 +1,4 @@
-/* BANU MUSIC — Android: networking + models.
+/* BANU MUSIC — Android: networking, models and a tiny HTTP client.
  *
  * The phone app is a first-class client of the same Rust API as the PC app, so
  * search ranking, the queue and the library are identical on both platforms.
@@ -11,14 +11,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
-/* ───────── models ───────── */
+/* ───────── models (mirror the Rust API exactly) ───────── */
 
 @Serializable
 data class Track(
@@ -105,6 +102,14 @@ data class Playlist(
     val description: String = "",
     val trackCount: Int = 0,
     val cover: String = "",
+    val created: String = "",
+)
+
+@Serializable
+data class PlaylistPage(
+    val id: String,
+    val name: String,
+    val description: String = "",
     val tracks: List<Track> = emptyList(),
 )
 
@@ -118,23 +123,33 @@ data class Me(val id: String = "", val email: String = "", val name: String = ""
 data class Liked(val trackId: String, val liked: Boolean)
 
 @Serializable
-data class Library(
+data class LibraryPage(
     val likedTracks: List<Track> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
 )
 
 @Serializable
+data class RecentPage(val tracks: List<Track> = emptyList())
+
+@Serializable
 private data class LoginBody(val email: String, val password: String, val name: String? = null)
+
 @Serializable
 private data class QueueBody(val trackIds: List<String>, val index: Int, val context: String)
+
 @Serializable
 private data class LikeBody(val liked: Boolean)
+
 @Serializable
 private data class PlayBody(val trackId: String, val ms: Long)
+
 @Serializable
 private data class NewPlaylistBody(val name: String)
+
 @Serializable
 private data class PlaylistTrackBody(val playlistId: String, val action: String, val trackId: String)
+
+class BanuException(message: String, val status: Int = 0) : Exception(message)
 
 /* ───────── client ───────── */
 
@@ -145,64 +160,70 @@ object BanuApi {
      *  • Real phone → set this to your PC's LAN address, e.g. http://192.168.1.7:8080
      *  • Public → https://music.yourdomain.com
      */
+    @Volatile
     var base: String = "http://10.0.2.2:8080"
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(20, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+    @Volatile
+    var token: String? = null
+        private set
 
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
     }
-    private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
-    private lateinit var prefs: SharedPreferences
-
-    var token: String? = null
-        private set
+    private var prefs: SharedPreferences? = null
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences("banu", Context.MODE_PRIVATE)
-        token = prefs.getString("token", null)
-        prefs.getString("base", null)?.let { base = it }
+        val p = context.getSharedPreferences("banu", Context.MODE_PRIVATE)
+        prefs = p
+        token = p.getString("token", null)
+        p.getString("base", null)?.let { base = it }
     }
 
     fun setBase(url: String) {
         base = url.trimEnd('/')
-        if (::prefs.isInitialized) prefs.edit().putString("base", base).apply()
+        prefs?.edit()?.putString("base", base)?.apply()
     }
 
     fun setToken(value: String?) {
         token = value
-        if (::prefs.isInitialized) prefs.edit().putString("token", value).apply()
+        prefs?.edit()?.putString("token", value)?.apply()
     }
 
+    /** Turn an API path ("/api/cover/x") into an absolute URL. */
     fun absolute(path: String?): String {
         if (path.isNullOrBlank()) return ""
         return if (path.startsWith("http")) path else base + path
     }
 
+    /** Blocking request; always call from Dispatchers.IO. */
     private fun request(method: String, path: String, body: String? = null): String {
-        val builder = Request.Builder().url(base + path).header("Accept", "application/json")
-        token?.let { builder.header("Authorization", "Bearer $it") }
-        when (method) {
-            "GET" -> builder.get()
-            "POST" -> builder.post((body ?: "{}").toRequestBody(JSON_TYPE))
-            "DELETE" -> builder.delete()
-            else -> builder.method(method, (body ?: "{}").toRequestBody(JSON_TYPE))
-        }
-        client.newCall(builder.build()).execute().use { res ->
-            val text = res.body?.string().orEmpty()
-            if (!res.isSuccessful) {
-                val msg = Regex("\"error\"\\s*:\\s*\"([^\"]+)\"")
-                    .find(text)?.groupValues?.getOrNull(1) ?: "HTTP ${res.code}"
-                throw BanuException(msg, res.code)
+        val url = URL(base + path)
+        val conn = url.openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 4000
+            conn.readTimeout = 12000
+            conn.setRequestProperty("Accept", "application/json")
+            token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val message = Regex("\"error\"\\s*:\\s*\"([^\"]+)\"")
+                    .find(text)?.groupValues?.getOrNull(1)
+                    ?: "HTTP $code"
+                throw BanuException(message, code)
             }
             return text
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -213,61 +234,66 @@ object BanuApi {
         withContext(Dispatchers.IO) { parse(request("POST", path, body)) }
 
     // ── browse ──
-    suspend fun home(): Home = get("/api/home") { json.decodeFromString(it) }
+    suspend fun home(): Home = get("/api/home") { json.decodeFromString<Home>(it) }
 
-    suspend fun browse(): Browse = get("/api/browse") { json.decodeFromString(it) }
+    suspend fun browse(): Browse = get("/api/browse") { json.decodeFromString<Browse>(it) }
 
     suspend fun search(q: String): SearchResult =
-        get("/api/search?q=" + URLEncoder.encode(q, "UTF-8") + "&limit=30") { json.decodeFromString(it) }
+        get("/api/search?q=" + URLEncoder.encode(q, "UTF-8") + "&limit=30") {
+            json.decodeFromString<SearchResult>(it)
+        }
 
     suspend fun album(id: String): AlbumPage =
-        get("/api/album/" + URLEncoder.encode(id, "UTF-8")) { json.decodeFromString(it) }
+        get("/api/album/" + URLEncoder.encode(id, "UTF-8")) { json.decodeFromString<AlbumPage>(it) }
 
     suspend fun artist(id: String): ArtistPage =
-        get("/api/artist/" + URLEncoder.encode(id, "UTF-8")) { json.decodeFromString(it) }
+        get("/api/artist/" + URLEncoder.encode(id, "UTF-8")) { json.decodeFromString<ArtistPage>(it) }
 
     suspend fun genre(name: String): HomeRow =
-        get("/api/genre/" + URLEncoder.encode(name, "UTF-8")) { json.decodeFromString(it) }
+        get("/api/genre/" + URLEncoder.encode(name, "UTF-8")) { json.decodeFromString<HomeRow>(it) }
 
     // ── auth ──
     suspend fun login(email: String, password: String): String {
         val body = json.encodeToString(LoginBody.serializer(), LoginBody(email, password))
-        val token = post("/api/auth/login", body) { json.decodeFromString<Token>(it).token }
+        val token: String = post("/api/auth/login", body) { json.decodeFromString<Token>(it).token }
         setToken(token)
         return token
     }
 
     suspend fun signup(email: String, password: String, name: String): String {
         val body = json.encodeToString(LoginBody.serializer(), LoginBody(email, password, name))
-        val token = post("/api/auth/signup", body) { json.decodeFromString<Token>(it).token }
+        val token: String = post("/api/auth/signup", body) { json.decodeFromString<Token>(it).token }
         setToken(token)
         return token
     }
 
-    suspend fun me(): Me = get("/api/auth/me") { json.decodeFromString(it) }
+    suspend fun me(): Me = get("/api/auth/me") { json.decodeFromString<Me>(it) }
 
     // ── library ──
-    suspend fun library(): Library = get("/api/me/library") { json.decodeFromString(it) }
+    suspend fun library(): LibraryPage = get("/api/me/library") { json.decodeFromString<LibraryPage>(it) }
 
-    suspend fun recent(): List<Track> =
-        get("/api/me/recent") { json.decodeFromString<HomeRow>(it).tracks }
+    suspend fun recent(): List<Track> = get("/api/me/recent") { json.decodeFromString<RecentPage>(it).tracks }
 
-    suspend fun playlists(): List<Playlist> = get("/api/playlists") { json.decodeFromString(it) }
+    suspend fun playlists(): List<Playlist> = get("/api/playlists") { json.decodeFromString<List<Playlist>>(it) }
 
-    suspend fun playlist(id: String): Playlist =
-        get("/api/playlist?id=" + URLEncoder.encode(id, "UTF-8")) { json.decodeFromString(it) }
+    suspend fun playlist(id: String): PlaylistPage =
+        get("/api/playlist?id=" + URLEncoder.encode(id, "UTF-8")) { json.decodeFromString<PlaylistPage>(it) }
 
     suspend fun createPlaylist(name: String): Playlist {
         val body = json.encodeToString(NewPlaylistBody.serializer(), NewPlaylistBody(name))
-        return post("/api/playlists", body) { json.decodeFromString(it) }.let { playlist(it.id) }
+        // POST /api/playlists answers {"id":..,"name":..}; reuse Playlist with defaults.
+        return post("/api/playlists", body) {
+            val created = json.decodeFromString<Playlist>(it)
+            Playlist(id = created.id, name = created.name)
+        }
     }
 
-    suspend fun addToPlaylist(playlistId: String, trackId: String): Playlist {
+    suspend fun addToPlaylist(playlistId: String, trackId: String): PlaylistPage {
         val body = json.encodeToString(
             PlaylistTrackBody.serializer(),
             PlaylistTrackBody(playlistId, "add", trackId),
         )
-        return post("/api/playlist/tracks", body) { json.decodeFromString(it) }
+        return post("/api/playlist/tracks", body) { json.decodeFromString<PlaylistPage>(it) }
     }
 
     suspend fun setLike(trackId: String, liked: Boolean): Boolean {
@@ -288,12 +314,10 @@ object BanuApi {
             QueueBody.serializer(),
             QueueBody(tracks.map { it.id }, index, "android"),
         )
-        return post("/api/queue", body) { json.decodeFromString(it) }
+        return post("/api/queue", body) { json.decodeFromString<QueueState>(it) }
     }
 
     suspend fun setPlaying(playing: Boolean) {
         post("/api/queue/play", """{"playing":$playing}""") { it }
     }
 }
-
-class BanuException(message: String, val status: Int = 0) : Exception(message)

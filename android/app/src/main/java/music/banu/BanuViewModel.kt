@@ -203,7 +203,9 @@ class BanuViewModel : ViewModel() {
         viewModelScope.launch {
             runCatching { BanuApi.addToPlaylist(playlist.id, track.id) }.onSuccess { updated ->
                 _state.value = _state.value.copy(
-                    playlists = _state.value.playlists.map { if (it.id == updated.id) updated.copy(tracks = emptyList(), trackCount = updated.tracks.size) else it },
+                    playlists = _state.value.playlists.map {
+                        if (it.id == updated.id) it.copy(trackCount = updated.tracks.size) else it
+                    },
                 )
             }
         }
