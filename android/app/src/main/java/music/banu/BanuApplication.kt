@@ -5,8 +5,8 @@ import android.app.Application
 class BanuApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        // One shared OkHttp client for the whole process: connection reuse is
-        // the single biggest latency win (no TCP handshake per tap).
+        // Parse the catalog that ships in the APK once, at process start, so a
+        // tap never waits on I/O.
         BanuApi.init(applicationContext)
     }
 }

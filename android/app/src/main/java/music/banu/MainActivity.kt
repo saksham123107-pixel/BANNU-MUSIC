@@ -38,18 +38,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 
 private val Bg = Color(0xFF0A0A0C)
 private val Surface1 = Color(0xFF111114)
@@ -58,6 +54,49 @@ private val Muted = Color(0xFFA0A0AC)
 private val Accent = Color(0xFF8B5CF6)
 private val Accent2 = Color(0xFFFF5C8A)
 private val Gradient = Brush.linearGradient(listOf(Accent, Accent2))
+
+/* ───────── artwork, drawn in-process like the PC app ───────── */
+
+/** Stable hue per id, so a track's cover is always the same colour. */
+private fun hueFor(id: String): Float {
+    var h = 2166136261u
+    for (ch in id) {
+        h = (h xor ch.code.toUInt()) * 16777619u
+    }
+    return (h % 360u).toFloat()
+}
+
+private fun coverBrush(id: String): Brush {
+    val hue = hueFor(id)
+    return Brush.linearGradient(
+        listOf(
+            Color.hsv(hue, 0.68f, 0.78f),
+            Color.hsv((hue + 48f) % 360f, 0.72f, 0.30f),
+        ),
+    )
+}
+
+/** Two initials for the cover — no image decoding, no network. */
+private fun initialsOf(label: String): String =
+    label.split(' ').filter { it.isNotBlank() }.take(2)
+        .map { it.first().uppercaseChar() }.joinToString("")
+
+@Composable
+private fun Cover(id: String, label: String, size: Int, radius: Int) {
+    Box(
+        Modifier.size(size.dp).clip(RoundedCornerShape(radius.dp)).background(coverBrush(id)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(initialsOf(label), color = Color.White, fontWeight = FontWeight.Black, fontSize = (size / 4).sp)
+    }
+}
+
+@Composable
+private fun CoverFill(id: String, label: String) {
+    Box(Modifier.fillMaxSize().background(coverBrush(id)), contentAlignment = Alignment.Center) {
+        Text(initialsOf(label), color = Color.White, fontWeight = FontWeight.Black, fontSize = 48.sp)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,7 +130,6 @@ private fun BanuRoot(vm: BanuViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     var tab by remember { mutableStateOf(Tab.Home) }
     var showPlayer by remember { mutableStateOf(false) }
-    var showAuth by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = Bg,
@@ -124,9 +162,9 @@ private fun BanuRoot(vm: BanuViewModel = viewModel()) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
-                Tab.Home -> HomeScreen(state, vm, onAccount = { showAuth = true })
+                Tab.Home -> HomeScreen(state, vm, onAccount = {})
                 Tab.Search -> SearchScreen(state, vm)
-                Tab.Library -> LibraryScreen(state, vm) { showAuth = true }
+                Tab.Library -> LibraryScreen(state, vm)
             }
             if (state.loading && state.home.rows.isEmpty()) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center), color = Accent)
@@ -137,12 +175,6 @@ private fun BanuRoot(vm: BanuViewModel = viewModel()) {
             if (showPlayer) {
                 PlayerSheet(state, vm) { showPlayer = false }
             }
-            if (showAuth) {
-                AuthSheet(
-                    onClose = { showAuth = false },
-                    onSubmit = { email, pass, name, done -> vm.login(email, pass, name, done) },
-                )
-            }
         }
     }
 
@@ -152,7 +184,6 @@ private fun BanuRoot(vm: BanuViewModel = viewModel()) {
 
 @Composable
 private fun HomeScreen(state: UiState, vm: BanuViewModel, onAccount: () -> Unit) {
-    val signedIn = state.me != null
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -175,18 +206,18 @@ private fun HomeScreen(state: UiState, vm: BanuViewModel, onAccount: () -> Unit)
                 Spacer(Modifier.weight(1f))
                 AssistChip(
                     onClick = onAccount,
-                    label = { Text((state.me?.name ?: "Sign in").take(10), fontSize = 11.sp) },
+                    label = { Text("On device", fontSize = 11.sp) },
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "${state.home.greeting}${if (signedIn) ", " + state.me!!.name.split(" ").first() else ""}.",
+                "${state.home.greeting}.",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
             )
             Text(
-                if (state.latencyMs > 0) "Engine reply ${state.latencyMs} ms" else "Connecting…",
+                if (state.latencyMs > 0) "Catalog in memory · open ${state.latencyMs} ms" else "Loading catalog…",
                 fontSize = 11.sp,
                 color = Muted,
             )
@@ -210,12 +241,7 @@ private fun HomeScreen(state: UiState, vm: BanuViewModel, onAccount: () -> Unit)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(state.home.albums, key = { it.id }) { a ->
                     Column(Modifier.width(130.dp)) {
-                        AsyncImage(
-                            model = BanuApi.absolute(a.cover),
-                            contentDescription = a.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(130.dp).clip(RoundedCornerShape(12.dp)).background(Card),
-                        )
+                        Cover(id = a.id, label = a.title, size = 130, radius = 12)
                         Text(a.title, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(a.artist, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -301,7 +327,7 @@ private fun SearchScreen(state: UiState, vm: BanuViewModel) {
 /* ───────── library ───────── */
 
 @Composable
-private fun LibraryScreen(state: UiState, vm: BanuViewModel, onSignIn: () -> Unit) {
+private fun LibraryScreen(state: UiState, vm: BanuViewModel) {
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -310,51 +336,30 @@ private fun LibraryScreen(state: UiState, vm: BanuViewModel, onSignIn: () -> Uni
         item {
             Text("Your Library", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
-        if (state.me == null) {
-            item {
-                Column {
-                    Text(
-                        "Sign in to sync likes, playlists and history between your phone and PC.",
-                        color = Muted,
-                        fontSize = 13.sp,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = onSignIn, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                        Text("Sign in / Sign up")
-                    }
-                }
-            }
+        item {
+            Text("Liked songs · ${state.library.size}", color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+        if (state.library.isEmpty()) {
+            item { Text("Tap the heart on any song to save it here.", color = Muted, fontSize = 13.sp) }
         } else {
-            item {
-                Text("Liked songs · ${state.library.size}", color = Color.White, fontWeight = FontWeight.SemiBold)
+            itemsIndexed(state.library, key = { _, t -> t.id }) { i, t ->
+                TrackRow(t, true, { vm.play(state.library, i) }, { vm.like(t) })
             }
-            if (state.library.isEmpty()) {
-                item { Text("Tap the heart on any song to save it here.", color = Muted, fontSize = 13.sp) }
-            } else {
-                itemsIndexed(state.library, key = { _, t -> t.id }) { i, t ->
-                    TrackRow(t, true, { vm.play(state.library, i) }, { vm.like(t) })
-                }
-            }
-            item {
-                Spacer(Modifier.height(10.dp))
-                Text("Playlists · ${state.playlists.size}", color = Color.White, fontWeight = FontWeight.SemiBold)
-            }
-            items(state.playlists, key = { it.id }) { p ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AsyncImage(
-                        model = BanuApi.absolute(p.cover),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Card),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(p.name, color = Color.White, fontSize = 14.sp, maxLines = 1)
-                        Text("${p.trackCount} songs", color = Muted, fontSize = 11.sp)
-                    }
+        }
+        item {
+            Spacer(Modifier.height(10.dp))
+            Text("Playlists · ${state.playlists.size}", color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+        items(state.playlists, key = { it.id }) { p ->
+            Row(
+                Modifier.fillMaxWidth().clickable { },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Cover(id = p.id, label = p.title, size = 48, radius = 8)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(p.name, color = Color.White, fontSize = 14.sp, maxLines = 1)
+                    Text("${p.trackCount} songs", color = Muted, fontSize = 11.sp)
                 }
             }
         }
@@ -368,12 +373,7 @@ private fun TrackCard(t: Track, onClick: () -> Unit) {
     Column(
         Modifier.width(132.dp).clip(RoundedCornerShape(12.dp)).clickable { onClick() },
     ) {
-        AsyncImage(
-            model = BanuApi.absolute(t.cover),
-            contentDescription = t.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(132.dp).clip(RoundedCornerShape(12.dp)).background(Card),
-        )
+        Cover(id = t.id, label = t.title, size = 132, radius = 12)
         Spacer(Modifier.height(6.dp))
         Text(t.title, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(t.artist, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -386,12 +386,7 @@ private fun TrackRow(t: Track, liked: Boolean, onClick: () -> Unit, onLike: () -
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onClick() }.padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = BanuApi.absolute(t.cover),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Card),
-        )
+        Cover(id = t.id, label = t.title, size = 44, radius = 8)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(t.title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -420,12 +415,7 @@ private fun NowPlayingBar(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clickable { onOpen() },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AsyncImage(
-                model = BanuApi.absolute(now.cover),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Gradient),
-            )
+            Cover(id = now.id, label = now.title, size = 42, radius = 8)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(now.title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -461,12 +451,9 @@ private fun PlayerSheet(state: UiState, vm: BanuViewModel, onClose: () -> Unit) 
                 Spacer(Modifier.width(48.dp))
             }
             Spacer(Modifier.height(24.dp))
-            AsyncImage(
-                model = BanuApi.absolute(now.cover),
-                contentDescription = now.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(Card),
-            )
+            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))) {
+                CoverFill(id = now.id, label = now.title)
+            }
             Spacer(Modifier.height(22.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -510,98 +497,10 @@ private fun PlayerSheet(state: UiState, vm: BanuViewModel, onClose: () -> Unit) 
             }
             Spacer(Modifier.height(20.dp))
             Text(
-                "${state.index + 1} of ${state.queue.size} in queue · shared with your PC",
+                "${state.index + 1} of ${state.queue.size} in queue",
                 color = Muted,
                 fontSize = 11.sp,
             )
-        }
-    }
-}
-
-@Composable
-private fun AuthSheet(
-    onClose: () -> Unit,
-    onSubmit: (String, String, String?, (String?) -> Unit) -> Unit,
-) {
-    var mode by remember { mutableStateOf("login") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    Surface(color = Surface1, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Text("×", color = Color.White, fontSize = 24.sp) }
-                Spacer(Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                if (mode == "login") "Sign in to BANU" else "Create your account",
-                color = Color.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "Likes, playlists and history, synced between phone and PC.",
-                color = Muted,
-                fontSize = 13.sp,
-            )
-            Spacer(Modifier.height(22.dp))
-            if (mode == "signup") {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Email") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            error?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, color = Color(0xFFFF8FA3), fontSize = 12.sp)
-            }
-            Spacer(Modifier.height(18.dp))
-            Button(
-                onClick = {
-                    error = null
-                    onSubmit(email, password, if (mode == "signup") name else null) { err ->
-                        if (err == null) onClose() else error = err
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                shape = RoundedCornerShape(23.dp),
-            ) {
-                Text(if (mode == "login") "Sign in" else "Create account")
-            }
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = { mode = if (mode == "login") "signup" else "login" }) {
-                Text(
-                    if (mode == "login") "New here? Create an account" else "Already have an account? Sign in",
-                    color = Accent,
-                    fontSize = 13.sp,
-                )
-            }
         }
     }
 }

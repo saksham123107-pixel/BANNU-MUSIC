@@ -66,7 +66,7 @@ class BanuViewModel : ViewModel() {
             }.onFailure {
                 _state.value = _state.value.copy(
                     loading = false,
-                    error = it.message ?: "Can't reach the BANNU server",
+                    error = it.message ?: "Couldn't load the catalog",
                 )
             }
         }
@@ -80,7 +80,7 @@ class BanuViewModel : ViewModel() {
             return
         }
         searchJob = viewModelScope.launch {
-            delay(90) // debounce: one request per pause, not per keystroke
+            delay(40) // debounce: let the index answer once per pause
             val t0 = System.currentTimeMillis()
             runCatching { BanuApi.search(q) }
                 .onSuccess {
@@ -108,23 +108,6 @@ class BanuViewModel : ViewModel() {
                 )
             }
         }
-    }
-
-    fun login(email: String, password: String, name: String?, onDone: (String?) -> Unit) {
-        viewModelScope.launch {
-            runCatching {
-                if (name.isNullOrBlank()) BanuApi.login(email, password)
-                else BanuApi.signup(email, password, name)
-            }.onSuccess {
-                loadAccount()
-                onDone(null)
-            }.onFailure { onDone(it.message ?: "Sign in failed") }
-        }
-    }
-
-    fun logout() {
-        BanuApi.useToken(null)
-        _state.value = _state.value.copy(me = null, library = emptyList(), playlists = emptyList())
     }
 
     /** Start playback of [tracks] from [start]. */

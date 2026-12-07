@@ -1,10 +1,11 @@
-//! BANU MUSIC application: the HTTP API surface.
+//! BANU MUSIC application: request routing over the in-memory catalog.
 //!
-//! Every read handler renders JSON straight from the in-memory catalog, so a
+//! The Windows app calls `App::handle` directly — no socket, no HTTP, no
+//! browser. Every read handler renders JSON from the in-memory catalog, so a
 //! home screen is a single allocation-light pass — no database round trips.
 
 use banu_core::catalog::fnv1a;
-use banu_core::http::{Request, Response};
+use banu_core::proto::{Request, Response};
 use banu_core::library::Library;
 use banu_core::model::{Album, Artist, Track};
 use banu_core::queue::Queue;
@@ -133,16 +134,6 @@ impl App {
                 }
                 if path.starts_with("/api/cover/") {
                     return self.cover(req);
-                }
-                if path.starts_with("/media/") {
-                    return self.static_file(req);
-                }
-                if path == "/" || path.is_empty() {
-                    // "/web/" resolves to its index.html (see serve_path).
-                    return Response::redirect("/web/");
-                }
-                if !path.starts_with("/api/") {
-                    return self.asset(req);
                 }
                 Response::error(404, "no such endpoint")
             }
@@ -766,81 +757,11 @@ impl App {
             b = b,
             initials = json_escape(&initials)
         );
-        let mut r = Response::new(200, "image/svg+xml", svg.into_bytes());
-        r.cache = "public, max-age=604800";
-        r
-    }
-
-    // ---------------- static files ----------------
-
-    fn static_file(&self, req: &Request) -> Response {
-        let rel = req.path.trim_start_matches('/').replace("..", "");
-        let path = self.root.join(&rel);
-        serve_path(&path)
-    }
-
-    fn asset(&self, req: &Request) -> Response {
-        let rel = req.path.trim_start_matches('/').replace("..", "");
-        let candidates = [self.root.join("web").join(&rel), self.root.join(&rel)];
-        for c in candidates.iter() {
-            if c.is_file() || c.is_dir() {
-                return serve_path(c);
-            }
+        Response {
+            status: 200,
+            content_type: "image/svg+xml".to_string(),
+            body: svg.into_bytes(),
         }
-        Response::error(404, "not found")
-    }
-}
-
-fn serve_path(path: &std::path::Path) -> Response {
-    // "/web/" (and any directory URL) resolves to its index.html, so the
-    // Windows launcher and the PWA start_url both work.
-    let resolved: std::path::PathBuf = if path.is_dir() {
-        path.join("index.html")
-    } else {
-        path.to_path_buf()
-    };
-    let Ok(bytes) = std::fs::read(&resolved) else {
-        return Response::error(404, "not found");
-    };
-    let path = resolved.as_path();
-    let ct = content_type(path);
-    let mut r = Response::new(200, ct, bytes);
-    if ct.starts_with("image/") || ct.starts_with("font/") || ct.contains("wasm") {
-        r.cache = "public, max-age=604800";
-    } else if ct.starts_with("audio/") {
-        r.cache = "public, max-age=86400";
-    } else {
-        r.cache = "no-cache";
-    }
-    r
-}
-
-pub fn content_type(path: &std::path::Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "html" | "htm" => "text/html; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "json" => "application/json; charset=utf-8",
-        "webmanifest" => "application/manifest+json",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "ico" => "image/x-icon",
-        "woff2" => "font/woff2",
-        "wasm" => "application/wasm",
-        "mp3" => "audio/mpeg",
-        "m4a" => "audio/mp4",
-        "wav" => "audio/wav",
-        "ogg" => "audio/ogg",
-        "txt" => "text/plain; charset=utf-8",
-        _ => "application/octet-stream",
     }
 }
 
@@ -977,4 +898,60 @@ pub fn genre_demo() -> HashMap<String, String> {
         }
     }
     map
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app() -> Arc<App> {
+        let root = std::env::temp_dir().join(format!("banu-app-test-{}", now_ms()));
+        App::new(root)
+    }
+
+    #[test]
+    fn catalog_parses_and_every_track_is_audible() {
+        let app = app();
+        assert!(app.catalog.tracks.len() > 200, "tracks");
+        assert!(app.catalog.albums.len() > 50, "albums");
+        assert!(app.catalog.artists.len() > 40, "artists");
+        assert!(!app.catalog.tracks.iter().any(|t| t.audio.is_none()), "some track has no audio");
+    }
+
+    #[test]
+    fn home_renders_without_a_socket() {
+        let app = app();
+        let r = app.handle(&Request::get("/api/home", &[]));
+        assert_eq!(r.status, 200);
+        let body = r.text();
+        assert!(body.contains("\"rows\""), "{}", &body[..body.len().min(200)]);
+    }
+
+    #[test]
+    fn search_ranks_titles_and_artists() {
+        let app = app();
+        let r = app.handle(&Request::get("/api/search", &[("q", "Midnight"), ("limit", "5")]));
+        assert_eq!(r.status, 200);
+        assert!(r.text().contains("\"tracks\""));
+    }
+
+    #[test]
+    fn covers_are_drawn_in_process() {
+        let app = app();
+        let id = app.catalog.albums[0].id.clone();
+        let path = format!("/api/cover/{}", id);
+        let r = app.handle(&Request::get(&path, &[]));
+        assert_eq!(r.status, 200);
+        assert_eq!(r.content_type, "image/svg+xml");
+        assert!(r.body.starts_with(b"<svg"));
+    }
+
+    #[test]
+    fn unknown_route_is_a_json_error() {
+        let app = app();
+        let r = app.handle(&Request::get("/api/nope", &[]));
+        assert_eq!(r.status, 404);
+        assert!(r.text().contains("error"));
+    }
 }

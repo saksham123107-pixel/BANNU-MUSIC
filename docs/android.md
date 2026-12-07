@@ -3,6 +3,10 @@
 Kotlin + Jetpack Compose + Media3/ExoPlayer. A real Gradle project in
 `android/` — CI builds the APK on every push.
 
+The app is **fully offline**: `data/catalog.json` and `media/demo/*.wav` are
+copied into the APK's assets at build time (a `Copy` task in
+`app/build.gradle.kts`), so there is no server to run and nothing to configure.
+
 ```
 android/
   settings.gradle.kts · build.gradle.kts · gradle.properties
@@ -10,10 +14,10 @@ android/
   app/src/main/AndroidManifest.xml
   app/src/main/res/{values,drawable}/
   app/src/main/java/music/banu/
-    BanuApplication.kt   app + shared OkHttp client
-    BanuApi.kt           models, JSON, networking
+    BanuApplication.kt   app start: parse the bundled catalog once
+    BanuApi.kt           models + local catalog index (search, likes, playlists)
     BanuViewModel.kt     StateFlow state holder
-    MainActivity.kt      Compose UI (Home / Search / Library / Player / Auth)
+    MainActivity.kt      Compose UI (Home / Search / Library / Player)
     PlayerService.kt     Media3 background playback + lock screen
 ```
 
@@ -34,32 +38,26 @@ once and the script will use it from then on.
 Or straight from CI: **Actions → CI → Android phone · APK** → download
 `banu-music-android-debug`.
 
-## Point it at your PC
+## Where the data comes from
 
-`BanuApi.base` defaults to `http://10.0.2.2:8080` — the emulator's route to the
-host machine. On a real phone:
+```
+data/catalog.json  →  assets/catalog.json   (parsed at start-up, ~5 ms)
+media/demo/*.wav   →  assets/demo/*.wav     (played straight from the APK)
+```
 
-1. Start the engine on your PC: `banu-server --host 0.0.0.0 --port 8080`
-2. Find your LAN IP (`ipconfig` → `192.168.x.x`)
-3. In the app, call `BanuApi.setBase("http://192.168.1.7:8080")`
-   (or change the default in `BanuApi.kt`).
+Likes, playlists, history and the queue live in `SharedPreferences` — the phone
+is self-contained, exactly like `banu.exe` on Windows. Covers are drawn in
+Compose from a hue derived from the track id, so there are no image files and no
+image requests either.
 
-Both devices must be on the same Wi-Fi. For internet use, put the engine behind
-HTTPS (Caddy/nginx) and set the https URL.
-
-## Phone ⇄ PC sync
-
-Both apps speak to the same queue, so:
-
-* play a song on the phone → **Next** on the PC skips with it,
-* likes and playlists written on either device appear on the other,
-* `myLibrary`, `recent` and `top genres` are computed server-side once.
+To ship a licensed catalogue instead, replace `data/catalog.json` (same schema,
+see `docs/catalog.md`); tracks whose `audio` is an `https://` URL stream from
+that URL, everything else uses the bundled demos.
 
 ## Latency notes
 
-* One process-wide `OkHttpClient` (connection reuse, no handshake per tap).
-* Search is debounced 90 ms and answered by the inverted index (< 1 ms).
-* ExoPlayer starts after ~1 s of buffered media; the buffer knobs in
-  `PlayerService` are tuned for that.
-* `MediaItem` Range requests mean seeking does not re-download.
-* Covers are small generated SVGs, cached by Coil.
+* No network at all: the catalog is a local index and audio is an asset.
+* Search is debounced 40 ms and answered by the in-memory inverted index.
+* ExoPlayer reads `asset:///android_asset/demo/…` — no buffering delay, no
+  Range requests; seeking is instant.
+* Covers are `Brush.linearGradient` + initials, drawn by Compose.

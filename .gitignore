@@ -13,9 +13,6 @@ android/gradle/wrapper/gradle-wrapper.jar
 *.aab
 *.iml
 
-# ── Node (preview server + web tests) ──
-node_modules/
-package-lock.json
 
 # ── runtime state (users, likes, playlists) ──
 data/library.json

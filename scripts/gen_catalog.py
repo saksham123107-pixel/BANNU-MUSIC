@@ -2,8 +2,8 @@
 """Generate the BANU MUSIC demo catalog.
 
 Single source of truth: data/catalog.json
-It is read by BOTH the Rust server (include_str!) and the Node preview server,
-so the API output is identical on either runtime.
+It is compiled into BOTH apps: banu.exe embeds it with include_str!, and the
+Gradle build copies it into the APK's assets. One file, two platforms.
 
 Everything here is original/generated metadata + generated audio, so there are
 no licensing problems. Swap in a licensed catalog via the Connector API.

@@ -45,10 +45,27 @@ android {
         compose = true
     }
 
+    // The APK carries the same catalog + demo audio the Windows app uses, copied
+    // in at build time from the repo's data/ and media/ folders — one source of
+    // truth, nothing duplicated in git.
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/banuAssets"))
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 }
+
+/**
+ * Copy data/catalog.json → assets/catalog.json and media/demo/*.wav →
+ * assets/demo/ so the phone app plays offline with no server.
+ */
+val bundleAppData by tasks.registering(Copy::class) {
+    from(rootProject.file("../data/catalog.json"))
+    from(rootProject.file("../media/demo")) { into("demo") }
+    into(layout.buildDirectory.dir("generated/banuAssets"))
+}
+
+tasks.named("preBuild") { dependsOn(bundleAppData) }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
@@ -68,7 +85,6 @@ dependencies {
     implementation("androidx.media3:media3-session:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
 
-    implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 

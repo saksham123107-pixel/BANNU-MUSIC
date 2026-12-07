@@ -1,9 +1,9 @@
 /* BANU MUSIC — Android background playback (Media3 / ExoPlayer).
  *
- * What a phone actually needs: playback with the screen off, lock-screen
- * artwork, headset/Bluetooth controls, and gapless queue advancement. ExoPlayer
- * uses the platform's hardware decoders and our server answers HTTP Range
- * requests, so start-up and seeking are single-digit milliseconds on LAN.
+ * What a phone actually needs: playback with the screen off, lock-screen and
+ * headset/Bluetooth controls, and gapless queue advancement. Audio is read
+ * straight out of the APK's assets (the same WAVs the Windows app plays), so
+ * start-up needs no network and seeking is instant.
  */
 package music.banu
 
@@ -78,15 +78,18 @@ class PlayerService : MediaSessionService() {
     /** Build a playable queue from the API's track list. */
     fun setQueue(tracks: List<Track>, startIndex: Int, autoplay: Boolean) {
         val items = tracks.mapNotNull { t ->
-            val url = t.audio ?: return@mapNotNull null
+            // Audio ships inside the APK (assets/demo), so playback needs no
+            // network, no PC and no server — same catalog as banu.exe.
+            val url = BanuApi.audioUrl(t)
             MediaItem.Builder()
-                .setUri(BanuApi.absolute(url))
+                .setUri(url)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(t.title)
                         .setArtist(t.artist)
                         .setAlbumTitle(t.album)
-                        .setArtworkUri(android.net.Uri.parse(BanuApi.absolute(t.cover)))
+                        // No artwork URI: the app draws covers itself, and the
+                        // lock screen falls back to the app icon on purpose.
                         .build(),
                 )
                 .build()

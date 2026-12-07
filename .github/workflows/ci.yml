@@ -19,9 +19,9 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
-  # ───────────────────── Windows PC · engine + server ─────────────────────
+  # ─────────────── Windows PC · native app (banu.exe) ───────────────
   windows:
-    name: Windows PC · engine
+    name: Windows PC · native app
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # The gate: the engine must compile and pass its unit tests on Windows.
+      # The gate: the whole workspace must compile and pass its unit tests.
       - name: cargo test
         shell: bash
         run: bash scripts/ci-run.sh "Windows · cargo test" cargo test --workspace --all-targets
@@ -42,39 +42,36 @@ jobs:
         shell: bash
         run: bash scripts/ci-run.sh "Windows · release build" cargo build --workspace --release
 
-      - name: Boot the real server and run the API contract
+      - name: banu.exe exists
+        shell: bash
+        run: |
+          set -e
+          ls -l target/release/banu.exe
+          test -s target/release/banu.exe
+          ./target/release/banu.exe --version
+
+      # No display on the runner, so drive the app headlessly: it builds the
+      # catalog, paints every screen, clicks real controls, decodes the shipped
+      # audio and prints a pass/fail line for each check.
+      - name: Headless app self-test
         shell: bash
         env:
-          BANU_CI_LOG: /tmp/banu-smoke.log
+          BANU_CI_LOG: /tmp/banu-selftest.log
         run: |
           set -o pipefail
-          ./target/release/banu-server.exe --port 8099 --root . > /tmp/banu-server.log 2>&1 &
-          SERVER=$!
-          READY=0
-          for i in $(seq 1 60); do
-            if curl -sf http://127.0.0.1:8099/api/health >/dev/null 2>&1; then READY=1; break; fi
-            sleep 0.25
-          done
-          if [ "$READY" != "1" ]; then
-            cat /tmp/banu-server.log >> "$BANU_CI_LOG"
-            echo "server never became healthy" >> "$BANU_CI_LOG"
-            bash scripts/report-ci.sh "$BANU_CI_LOG" "Windows · server boot"
-            kill $SERVER 2>/dev/null || true
-            exit 1
-          fi
-          node scripts/smoke.mjs http://127.0.0.1:8099 2>&1 | tee -a "$BANU_CI_LOG"
+          ./target/release/banu.exe --selftest 2>&1 | tee "$BANU_CI_LOG"
           STATUS=${PIPESTATUS[0]}
-          kill $SERVER 2>/dev/null || true
           if [ "$STATUS" -ne 0 ]; then
-            bash scripts/report-ci.sh "$BANU_CI_LOG" "Windows · API smoke"
+            bash scripts/report-ci.sh "$BANU_CI_LOG" "Windows · app self-test"
             exit "$STATUS"
           fi
+          grep -q "SELFTEST OK" "$BANU_CI_LOG"
 
-      - name: Upload server
+      - name: Upload banu.exe
         uses: actions/upload-artifact@v4
         with:
-          name: banu-server-windows-x86_64
-          path: target/release/banu-server.exe
+          name: banu-music-windows-x86_64
+          path: target/release/banu.exe
           if-no-files-found: error
 
   # ─────────────────────── Android phone · APK ───────────────────────
@@ -120,37 +117,26 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-  # ─────────────── shared player UI (used by both apps) ───────────────
-  web:
-    name: Player UI (shared by PC + Android)
+  # ─────────── shared engine + in-process app layer (fast, no GUI) ───────────
+  engine:
+    name: Engine · core + app layer
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: "22"
-      - run: npm install --no-audit --no-fund
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
 
-      - name: Start preview server
+      - name: cargo test (core + app)
+        shell: bash
+        env:
+          BANU_CI_LOG: /tmp/banu-engine.log
         run: |
-          node scripts/serve.mjs > /tmp/banu-preview.log 2>&1 &
-          for i in $(seq 1 60); do
-            curl -sf http://127.0.0.1:3000/api/health >/dev/null && break
-            sleep 0.25
-          done
-
-      - name: API contract (18 checks)
-        shell: bash
-        env:
-          BANU_CI_LOG: /tmp/banu-api.log
-        run: bash scripts/ci-run.sh "API contract" node scripts/smoke.mjs http://127.0.0.1:3000
-
-      - name: UI smoke test (jsdom)
-        shell: bash
-        env:
-          BANU_CI_LOG: /tmp/banu-ui.log
-        run: bash scripts/ci-run.sh "UI smoke test" node web/tests/uitest.mjs
-
-      - name: Server log (on failure)
-        if: failure()
-        run: cat /tmp/banu-preview.log >> /tmp/banu-ui.log 2>/dev/null; bash scripts/report-ci.sh /tmp/banu-preview.log "preview server log"
+          set -o pipefail
+          cargo test -p banu-core -p banu-app 2>&1 | tee "$BANU_CI_LOG"
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            bash scripts/report-ci.sh "$BANU_CI_LOG" "Engine · cargo test"
+            exit "$STATUS"
+          fi

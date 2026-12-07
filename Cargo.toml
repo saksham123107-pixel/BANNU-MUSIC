@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/banu-core", "crates/banu-server-app", "crates/banu-server", "crates/banu-win32"]
+members = ["crates/banu-core", "crates/banu-app", "crates/banu-win32"]
 
 [workspace.package]
 version = "0.1.0"

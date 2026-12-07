@@ -60,8 +60,9 @@ json.dump({"version": 1, "artists": artists, "albums": albums, "tracks": tracks}
           open("data/catalog.json", "w"))
 ```
 
-Then `cargo run --release -p banu-server -- --root .` (or on Android: point
-`BanuApi.base` at that server). Duration comes from an
+Then rebuild both apps: `cargo build --release -p banu-win32` (the catalog is
+`include_str!`-ed into `banu.exe`) and `cd android && ./gradlew assembleDebug`
+(the same file is copied into the APK's assets). Duration comes from an
 `ffprobe` pass if you want accurate times; the engine does not require it.
 
 ### Importing from Spotify

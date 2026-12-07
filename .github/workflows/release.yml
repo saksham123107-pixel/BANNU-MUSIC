@@ -9,9 +9,9 @@ permissions:
   contents: write
 
 jobs:
-  # ─────────────── Windows PC: self-contained zip ───────────────
+  # ─────────────── Windows PC: the app itself ───────────────
   windows:
-    name: Windows PC · zip
+    name: Windows PC · banu.exe
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,17 +20,29 @@ jobs:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build
-        run: cargo build --release --workspace --target x86_64-pc-windows-msvc
+      - name: Build the desktop app
+        run: cargo build --release -p banu-win32 --target x86_64-pc-windows-msvc
 
+      # The app is a single .exe; the folder next to it only carries the audio
+      # it plays and where it keeps your likes. No browser, no launcher script.
       - name: Package
         shell: pwsh
         run: |
           $out = "dist/BANU-MUSIC-windows"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item target/x86_64-pc-windows-msvc/release/banu-server.exe $out/
-          Copy-Item web,media,data,docs,scripts $out/ -Recurse
-          Copy-Item README.md,"Start BANU MUSIC.bat" $out/
+          Copy-Item target/x86_64-pc-windows-msvc/release/banu.exe $out/
+          Copy-Item media,data,docs $out/ -Recurse
+          Copy-Item README.md $out/
+          @"
+          BANU MUSIC — Windows app
+
+          Double-click banu.exe. That is the whole app: its own window, its own
+          renderer, its own audio. Nothing opens in a browser.
+
+          Keep banu.exe together with the media\ and data\ folders.
+          Your likes are saved in library.json next to banu.exe.
+          "@ | Set-Content "$out/HOW TO RUN.txt"
+          & (Join-Path $out "banu.exe") --selftest
           Compress-Archive -Path $out -DestinationPath BANU-MUSIC-windows.zip
 
       - uses: actions/upload-artifact@v4
