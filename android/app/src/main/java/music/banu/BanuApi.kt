@@ -35,7 +35,7 @@ data class Track(
 )
 
 @Serializable
-data class Row(val title: String, val kind: String = "", val tracks: List<Track> = emptyList())
+data class HomeRow(val title: String, val kind: String = "", val tracks: List<Track> = emptyList())
 
 @Serializable
 data class Album(
@@ -60,7 +60,7 @@ data class Artist(
 @Serializable
 data class Home(
     val greeting: String = "",
-    val rows: List<Row> = emptyList(),
+    val rows: List<HomeRow> = emptyList(),
     val albums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
 )
@@ -226,7 +226,7 @@ object BanuApi {
     suspend fun artist(id: String): ArtistPage =
         get("/api/artist/" + URLEncoder.encode(id, "UTF-8")) { json.decodeFromString(it) }
 
-    suspend fun genre(name: String): Row =
+    suspend fun genre(name: String): HomeRow =
         get("/api/genre/" + URLEncoder.encode(name, "UTF-8")) { json.decodeFromString(it) }
 
     // ── auth ──
@@ -250,7 +250,7 @@ object BanuApi {
     suspend fun library(): Library = get("/api/me/library") { json.decodeFromString(it) }
 
     suspend fun recent(): List<Track> =
-        get("/api/me/recent") { json.decodeFromString<Row>(it).tracks }
+        get("/api/me/recent") { json.decodeFromString<HomeRow>(it).tracks }
 
     suspend fun playlists(): List<Playlist> = get("/api/playlists") { json.decodeFromString(it) }
 

@@ -124,7 +124,7 @@ private fun BanuRoot(vm: BanuViewModel = viewModel()) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
-                Tab.Home -> HomeScreen(state, vm) { showAuth = !it }
+                Tab.Home -> HomeScreen(state, vm, onAccount = { showAuth = true })
                 Tab.Search -> SearchScreen(state, vm)
                 Tab.Library -> LibraryScreen(state, vm) { showAuth = true }
             }
@@ -146,16 +146,12 @@ private fun BanuRoot(vm: BanuViewModel = viewModel()) {
         }
     }
 
-    // Keep the now-playing card honest if the service advances on its own.
-    LaunchedEffect(state.queue, state.index) {
-        if (!playerQueueSet && state.queue.isNotEmpty()) playerQueueSet = true
-    }
 }
 
 /* ───────── home ───────── */
 
 @Composable
-private fun HomeScreen(state: UiState, vm: BanuViewModel, onSignedOut: (Boolean) -> Unit) {
+private fun HomeScreen(state: UiState, vm: BanuViewModel, onAccount: () -> Unit) {
     val signedIn = state.me != null
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -178,7 +174,7 @@ private fun HomeScreen(state: UiState, vm: BanuViewModel, onSignedOut: (Boolean)
                 )
                 Spacer(Modifier.weight(1f))
                 AssistChip(
-                    onClick = { onSignedOut(signedIn) },
+                    onClick = onAccount,
                     label = { Text((state.me?.name ?: "Sign in").take(10), fontSize = 11.sp) },
                 )
             }
@@ -263,7 +259,7 @@ private fun SearchScreen(state: UiState, vm: BanuViewModel) {
                                     .background(
                                         Brush.linearGradient(
                                             listOf(
-                                                Color(android.graphics.Color.HSVToColor(floatArrayOf((g.name.hashCode() and 0xFF) * 360f / 255f, 0.72f, 0.55f))),
+                                                Color(hsv(g.name)),
                                                 Card,
                                             ),
                                         ),
@@ -283,7 +279,7 @@ private fun SearchScreen(state: UiState, vm: BanuViewModel) {
                 results.top?.let { top ->
                     item {
                         Text("Top result", color = Muted, fontSize = 12.sp)
-                        TrackRow(top, state.liked.contains(top.id), vm::playSingle, { vm.like(top) })
+                        TrackRow(top, state.liked.contains(top.id), { vm.play(listOf(top), 0) }, { vm.like(top) })
                     }
                 }
                 item {
@@ -620,5 +616,9 @@ private fun ErrorBanner(msg: String, onRetry: () -> Unit, modifier: Modifier = M
     }
 }
 
-/* Small helper so screens can play a single track. */
-private fun BanuViewModel.playSingle(track: Track) = play(listOf(track), 0)
+/* Stable, readable colour per genre name (HSV → ARGB). */
+private fun hsv(seed: String): Int {
+    val hue = ((seed.hashCode() and 0x7FFFFFFF) % 360).toFloat()
+    return android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.68f, 0.58f))
+}
+
