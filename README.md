@@ -122,6 +122,17 @@ curl -s localhost:8080/api/stats
 {"requests":128,"avgUs":41,"p50Us":33,"p95Us":91,"p99Us":180,"maxUs":3010,...}
 ```
 
+Measured round-trip times on the **Node mirror** (so the Rust engine is at or
+below these), 300 requests each, local loopback:
+
+```
+GET /api/home              p50 1.44 ms   p95 2.37 ms
+GET /api/search?q=neon     p50 0.67 ms   p95 1.02 ms
+GET /api/search?q=mid      p50 0.61 ms   p95 0.80 ms
+GET /api/album/al001       p50 0.35 ms   p95 0.53 ms
+GET /api/cover/tr0001      p50 0.34 ms   p95 0.66 ms
+```
+
 ## Tests
 
 ```bash
