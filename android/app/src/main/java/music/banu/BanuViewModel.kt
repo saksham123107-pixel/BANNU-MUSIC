@@ -123,7 +123,7 @@ class BanuViewModel : ViewModel() {
     }
 
     fun logout() {
-        BanuApi.setToken(null)
+        BanuApi.useToken(null)
         _state.value = _state.value.copy(me = null, library = emptyList(), playlists = emptyList())
     }
 

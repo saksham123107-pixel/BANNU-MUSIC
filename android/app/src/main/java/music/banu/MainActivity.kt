@@ -30,7 +30,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -112,7 +112,7 @@ private fun BanuRoot(vm: BanuViewModel = viewModel()) {
                                 when (t) {
                                     Tab.Home -> Icon(Icons.Filled.Home, contentDescription = t.label)
                                     Tab.Search -> Icon(Icons.Filled.Search, contentDescription = t.label)
-                                    Tab.Library -> Icon(Icons.Outlined.LibraryMusic, contentDescription = t.label)
+                                    Tab.Library -> Icon(Icons.AutoMirrored.Filled.List, contentDescription = t.label)
                                 }
                             },
                             label = { Text(t.label, fontSize = 10.sp) },

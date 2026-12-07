@@ -181,12 +181,13 @@ object BanuApi {
         p.getString("base", null)?.let { base = it }
     }
 
-    fun setBase(url: String) {
+    /** Point the app at a different engine (LAN IP, tunnel, production). */
+    fun useServer(url: String) {
         base = url.trimEnd('/')
         prefs?.edit()?.putString("base", base)?.apply()
     }
 
-    fun setToken(value: String?) {
+    fun useToken(value: String?) {
         token = value
         prefs?.edit()?.putString("token", value)?.apply()
     }
@@ -256,14 +257,14 @@ object BanuApi {
     suspend fun login(email: String, password: String): String {
         val body = json.encodeToString(LoginBody.serializer(), LoginBody(email, password))
         val token: String = post("/api/auth/login", body) { json.decodeFromString<Token>(it).token }
-        setToken(token)
+        useToken(token)
         return token
     }
 
     suspend fun signup(email: String, password: String, name: String): String {
         val body = json.encodeToString(LoginBody.serializer(), LoginBody(email, password, name))
         val token: String = post("/api/auth/signup", body) { json.decodeFromString<Token>(it).token }
-        setToken(token)
+        useToken(token)
         return token
     }
 
