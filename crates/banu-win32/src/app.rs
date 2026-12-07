@@ -59,6 +59,7 @@ pub trait Surface {
     fn text(&mut self, text: &str, x: i32, y: i32, w: i32, h: i32, size: i32, weight: i32, color: u32, align: u32);
 }
 
+#[derive(Clone)]
 pub struct Row {
     pub title: String,
     pub track_ids: Vec<String>,
@@ -740,11 +741,11 @@ impl App {
         // shelves
         let mut shelf = 0;
         while y < canvas.height() - PLAYER_H {
-            let Some(row) = self.rows.get(shelf) else { break };
+            let Some(row) = self.rows.get(shelf).cloned() else { break };
             if y + 176 > canvas.height() - PLAYER_H {
                 break;
             }
-            self.paint_shelf(canvas, row, mx + PAD, y, mw - PAD * 2);
+            self.paint_shelf(canvas, &row, mx + PAD, y, mw - PAD * 2);
             y += 190;
             shelf += 1;
         }
@@ -915,20 +916,25 @@ impl App {
             return;
         }
         let list = self.search_ids.clone();
+        // One take/put for the whole list instead of per row.
+        let mut hits = std::mem::take(&mut self.hits);
         let mut ty = y + 34;
         for (i, id) in list.iter().enumerate() {
             if ty + 56 > canvas.height() - PLAYER_H {
                 break;
             }
-            let Some(track) = self.catalog.track(id) else { continue };
-            self.paint_track_row(canvas, track, i, ty, mx + PAD, mw - PAD * 2, &list);
+            // Clone one small record so `&mut self` is free while painting.
+            let Some(track) = self.catalog.track(id).cloned() else { continue };
+            self.draw_track_row(canvas, &mut hits, &track, i, ty, mx + PAD, mw - PAD * 2, &list);
             ty += 58;
         }
+        self.hits = hits;
     }
 
-    fn paint_track_row<C: Surface>(
-        &mut self,
+    fn draw_track_row<C: Surface>(
+        &self,
         canvas: &mut C,
+        hits: &mut Vec<Hit>,
         track: &Track,
         index: usize,
         y: i32,
@@ -993,7 +999,7 @@ impl App {
             if liked { ACCENT2 } else { MUTED },
             gdi::DT_CENTER,
         );
-        self.hits.push(Hit {
+        hits.push(Hit {
             x: lx,
             y: y + 10,
             w: 32,
@@ -1010,7 +1016,7 @@ impl App {
             POINT { x: px + 24, y: y + 26 },
             rgb(255, 255, 255),
         );
-        self.hits.push(Hit {
+        hits.push(Hit {
             x: px,
             y: y + 10,
             w: 32,
@@ -1023,7 +1029,7 @@ impl App {
         });
 
         // whole row plays too
-        self.hits.push(Hit {
+        hits.push(Hit {
             x,
             y,
             w: w - 160,
@@ -1078,14 +1084,16 @@ impl App {
         ty += 40;
 
         let list = self.liked.clone();
+        let mut hits = std::mem::take(&mut self.hits);
         for (i, id) in list.iter().enumerate() {
             if ty + 56 > canvas.height() - PLAYER_H {
                 break;
             }
-            let Some(track) = self.catalog.track(id) else { continue };
-            self.paint_track_row(canvas, track, i, ty, mx + PAD, mw - PAD * 2, &list);
+            let Some(track) = self.catalog.track(id).cloned() else { continue };
+            self.draw_track_row(canvas, &mut hits, &track, i, ty, mx + PAD, mw - PAD * 2, &list);
             ty += 58;
         }
+        self.hits = hits;
     }
 
     fn paint_player<C: Surface>(&mut self, canvas: &mut C, w: i32, h: i32) {

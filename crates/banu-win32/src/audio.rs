@@ -33,7 +33,6 @@ pub fn load_wav(path: &std::path::Path) -> Option<Song> {
     let mut pos = 12usize;
     let mut channels = 1u16;
     let mut rate = 22050u32;
-    let mut bits = 16u16;
     let mut data: Option<&[u8]> = None;
 
     while pos + 8 <= bytes.len() {
@@ -54,7 +53,7 @@ pub fn load_wav(path: &std::path::Path) -> Option<Song> {
                 bytes[body + 6],
                 bytes[body + 7],
             ]);
-            bits = u16::from_le_bytes([bytes[body + 14], bytes[body + 15]]);
+            let bits = u16::from_le_bytes([bytes[body + 14], bytes[body + 15]]);
             const WAVE_FORMAT_PCM: u16 = 1;
             if tag != WAVE_FORMAT_PCM || bits != 16 {
                 return None;
