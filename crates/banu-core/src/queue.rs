@@ -6,7 +6,7 @@
 
 use std::sync::Mutex;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct Queue {
     inner: Mutex<State>,
 }

@@ -20,7 +20,7 @@ else
   # Keep the tail: that is where compiler and test errors live.
   {
     printf '**%s failed**\n\n```\n' "$LABEL"
-    tail -c "$LIMIT" "$LOG" | sed 's/```/` ` `/g'
+    tail -c "$LIMIT" "$LOG" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' | sed 's/```/` ` `/g'
     printf '\n```\n'
   } > "$BODY_FILE"
 fi
