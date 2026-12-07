@@ -44,7 +44,9 @@ jobs:
 
       - name: Clippy (no warnings)
         shell: bash
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        env:
+          BANU_CI_LOG: /tmp/banu-clippy.log
+        run: bash scripts/ci-run.sh "Windows · clippy" cargo clippy --workspace --all-targets -- -D warnings
 
       - name: banu.exe exists
         shell: bash
@@ -70,6 +72,19 @@ jobs:
             exit "$STATUS"
           fi
           grep -q "SELFTEST OK" "$BANU_CI_LOG"
+
+      # Raw Actions logs are not always fetchable; the log is attached to the
+      # run so a failure can be read even when the commit report is missing.
+      - name: Upload build logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-log
+          path: |
+            /tmp/banu-ci-step.log
+            /tmp/banu-clippy.log
+            /tmp/banu-selftest.log
+          if-no-files-found: ignore
 
       - name: Upload banu.exe
         uses: actions/upload-artifact@v4
@@ -114,6 +129,14 @@ jobs:
             exit "$STATUS"
           fi
 
+      - name: Upload gradle log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-log
+          path: /tmp/banu-android.log
+          if-no-files-found: ignore
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -133,7 +156,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Clippy (engine + app layer)
-        run: cargo clippy -p banu-core -p banu-app --all-targets -- -D warnings
+        shell: bash
+        env:
+          BANU_CI_LOG: /tmp/banu-engine.log
+        run: bash scripts/ci-run.sh "Engine · clippy" cargo clippy -p banu-core -p banu-app --all-targets -- -D warnings
+
+      - name: Upload engine log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-build-log
+          path: /tmp/banu-engine.log
+          if-no-files-found: ignore
 
       - name: cargo test (core + app)
         shell: bash
