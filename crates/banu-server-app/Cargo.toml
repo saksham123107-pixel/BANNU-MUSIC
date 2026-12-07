@@ -1,0 +1,13 @@
+[package]
+name = "banu-server-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BANU MUSIC application layer (routing + JSON API) shared by the server and desktop app."
+
+[lib]
+name = "banu_server_app"
+path = "src/lib.rs"
+
+[dependencies]
+banu-core = { path = "../banu-core" }

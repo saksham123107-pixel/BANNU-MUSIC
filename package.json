@@ -1,0 +1,21 @@
+{
+  "name": "banu-music",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BANU MUSIC \u2014 low-latency music player. Rust engine, web/PWA client, Node preview server.",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "dev": "node scripts/serve.mjs",
+    "smoke": "node scripts/smoke.mjs http://127.0.0.1:3000",
+    "test:ui": "node web/tests/uitest.mjs",
+    "catalog": "python3 scripts/gen_catalog.py",
+    "audio": "python3 scripts/gen_audio.py"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

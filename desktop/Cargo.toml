@@ -1,0 +1,20 @@
+[package]
+name = "banu-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "BANU MUSIC desktop shell (Tauri) — built separately from the offline workspace."
+
+# Deliberately its own workspace: Tauri needs crates.io, while the engine must
+# stay dependency-free and buildable offline. Build from this folder:
+#   cd desktop && cargo tauri dev
+[workspace]
+
+[dependencies]
+banu-core = { path = "../crates/banu-core" }
+banu-server-app = { path = "../crates/banu-server-app" }
+tauri = { version = "2", features = [] }
+
+[[bin]]
+name = "banu-desktop"
+path = "src/main.rs"

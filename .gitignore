@@ -1,0 +1,14 @@
+# build output
+/target
+/dist
+node_modules/
+package-lock.json
+
+# runtime state (users, likes, playlists)
+data/library.json
+data/library.json.tmp
+
+# os noise
+.DS_Store
+Thumbs.db
+*.log
