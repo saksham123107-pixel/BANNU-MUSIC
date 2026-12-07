@@ -6,12 +6,18 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Needed so a failing step can post its log back to the commit
+# (scripts/report-ci.sh) — raw Actions logs are not fetchable everywhere.
+permissions:
+  contents: write
+  actions: read
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
 jobs:
-  # ───────────────────────── Windows PC · engine ─────────────────────────
+  # ───────────────────── Windows PC · engine + server ─────────────────────
   windows:
     name: Windows PC · engine
     runs-on: windows-latest
@@ -25,46 +31,42 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Format (advisory)
-        continue-on-error: true
-        run: cargo fmt --all -- --check
-
-      - name: Clippy (advisory)
-        continue-on-error: true
-        run: cargo clippy --workspace --all-targets -- -W clippy::all
-
-      # The gate: must compile and pass tests on Windows.
-      - name: Test
-        shell: pwsh
-        run: |
-          cargo test --workspace --all-targets 2>&1 | Tee-Object -FilePath test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-
-      - name: Report test failure
-        if: failure()
+      # The gate: the engine must compile and pass its unit tests on Windows.
+      - name: cargo test
         shell: bash
-        run: bash scripts/report-ci.sh test.log "Windows · cargo test"
+        run: bash scripts/ci-run.sh "Windows · cargo test" cargo test --workspace --all-targets
 
-      - name: Build release
-        run: cargo build --workspace --release
+      - name: cargo build --release
+        shell: bash
+        run: bash scripts/ci-run.sh "Windows · release build" cargo build --workspace --release
 
-      - name: Smoke test the real server
-        shell: pwsh
+      - name: Boot the real server and run the API contract
+        shell: bash
+        env:
+          BANU_CI_LOG: /tmp/banu-smoke.log
         run: |
-          $p = Start-Process -FilePath .\target\release\banu-server.exe `
-               -ArgumentList "--port","8099","--root","." -PassThru
-          try {
-            $ok = $false
-            for ($i = 0; $i -lt 60; $i++) {
-              try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8099/api/health | Out-Null; $ok = $true; break }
-              catch { Start-Sleep -Milliseconds 250 }
-            }
-            if (-not $ok) { throw "server did not start" }
-            node scripts/smoke.mjs http://127.0.0.1:8099
-            if ($LASTEXITCODE -ne 0) { throw "api smoke failed" }
-          } finally {
-            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          }
+          set -o pipefail
+          ./target/release/banu-server.exe --port 8099 --root . > /tmp/banu-server.log 2>&1 &
+          SERVER=$!
+          READY=0
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8099/api/health >/dev/null 2>&1; then READY=1; break; fi
+            sleep 0.25
+          done
+          if [ "$READY" != "1" ]; then
+            cat /tmp/banu-server.log >> "$BANU_CI_LOG"
+            echo "server never became healthy" >> "$BANU_CI_LOG"
+            bash scripts/report-ci.sh "$BANU_CI_LOG" "Windows · server boot"
+            kill $SERVER 2>/dev/null || true
+            exit 1
+          fi
+          node scripts/smoke.mjs http://127.0.0.1:8099 2>&1 | tee -a "$BANU_CI_LOG"
+          STATUS=${PIPESTATUS[0]}
+          kill $SERVER 2>/dev/null || true
+          if [ "$STATUS" -ne 0 ]; then
+            bash scripts/report-ci.sh "$BANU_CI_LOG" "Windows · API smoke"
+            exit "$STATUS"
+          fi
 
       - name: Upload server
         uses: actions/upload-artifact@v4
@@ -73,7 +75,7 @@ jobs:
           path: target/release/banu-server.exe
           if-no-files-found: error
 
-  # ───────────────────────── Android phone · APK ─────────────────────────
+  # ─────────────────────── Android phone · APK ───────────────────────
   android:
     name: Android phone · APK
     runs-on: ubuntu-latest
@@ -91,15 +93,23 @@ jobs:
 
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
 
-      # The repo ships no binary wrapper jar, so install Gradle explicitly.
       - name: Install Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
 
       - name: Build debug APK
-        run: gradle --no-daemon --stacktrace assembleDebug
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee /tmp/banu-android.log
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            bash ../scripts/report-ci.sh /tmp/banu-android.log "Android · assembleDebug"
+            exit "$STATUS"
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -108,7 +118,7 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-  # ──────────────────── web client (served by both apps) ────────────────
+  # ─────────────── shared player UI (used by both apps) ───────────────
   web:
     name: Player UI (shared by PC + Android)
     runs-on: ubuntu-latest
@@ -121,18 +131,24 @@ jobs:
 
       - name: Start preview server
         run: |
-          node scripts/serve.mjs > preview.log 2>&1 &
+          node scripts/serve.mjs > /tmp/banu-preview.log 2>&1 &
           for i in $(seq 1 60); do
             curl -sf http://127.0.0.1:3000/api/health >/dev/null && break
             sleep 0.25
           done
 
       - name: API contract (18 checks)
-        run: node scripts/smoke.mjs http://127.0.0.1:3000
+        shell: bash
+        env:
+          BANU_CI_LOG: /tmp/banu-api.log
+        run: bash scripts/ci-run.sh "API contract" node scripts/smoke.mjs http://127.0.0.1:3000
 
       - name: UI smoke test (jsdom)
-        run: node web/tests/uitest.mjs
+        shell: bash
+        env:
+          BANU_CI_LOG: /tmp/banu-ui.log
+        run: bash scripts/ci-run.sh "UI smoke test" node web/tests/uitest.mjs
 
-      - name: Report failure
+      - name: Server log (on failure)
         if: failure()
-        run: cat preview.log > /tmp/fail.log 2>/dev/null; bash scripts/report-ci.sh /tmp/fail.log "web UI"
+        run: cat /tmp/banu-preview.log >> /tmp/banu-ui.log 2>/dev/null; bash scripts/report-ci.sh /tmp/banu-preview.log "preview server log"

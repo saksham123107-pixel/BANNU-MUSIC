@@ -29,15 +29,8 @@ jobs:
           $out = "dist/BANU-MUSIC-windows"
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item target/x86_64-pc-windows-msvc/release/banu-server.exe $out/
-          Copy-Item web,media,data,docs $out/ -Recurse
-          Copy-Item README.md $out/
-          # One-click launcher: starts the engine and opens the app window.
-          @"
-          @echo off
-          start "" /b "%~dp0banu-server.exe" --port 8080 --root "%~dp0"
-          timeout /t 1 >nul
-          start "" msedge --app=http://127.0.0.1:8080/web/ --window-size=1280,820
-          "@ | Set-Content -Encoding ASCII "$out/Start BANU MUSIC.bat"
+          Copy-Item web,media,data,docs,scripts $out/ -Recurse
+          Copy-Item README.md,"Start BANU MUSIC.bat" $out/
           Compress-Archive -Path $out -DestinationPath BANU-MUSIC-windows.zip
 
       - uses: actions/upload-artifact@v4
@@ -72,15 +65,17 @@ jobs:
           mkdir -p ../dist
           cp app/build/outputs/apk/debug/app-debug.apk ../dist/BANU-MUSIC-android.apk
 
-      - name: Sign release APK (if keystore secrets are set)
-        if: ${{ secrets.BANU_KEYSTORE_BASE64 != '' }}
+      # Signing is optional: set the four repo secrets and the step activates.
+      # (`secrets` is not allowed in `if:`; pass through `env` and test that.)
+      - name: Sign release APK
+        if: env.BANU_KEYSTORE != ''
         env:
-          KEYSTORE: ${{ secrets.BANU_KEYSTORE_BASE64 }}
+          BANU_KEYSTORE: ${{ secrets.BANU_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.BANU_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.BANU_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.BANU_KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE" | base64 -d > ../release.jks
+          echo "$BANU_KEYSTORE" | base64 -d > ../release.jks
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
           $BUILD_TOOLS/apksigner sign \
             --ks ../release.jks --ks-pass pass:"$STORE_PASS" \
