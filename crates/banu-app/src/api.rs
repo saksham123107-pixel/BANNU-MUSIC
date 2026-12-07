@@ -687,14 +687,7 @@ impl App {
             }
             _ => return Response::error(400, "unknown action"),
         }
-        self.get_playlist(&Request {
-            method: "GET".to_string(),
-            path: "/api/playlist".to_string(),
-            query: vec![("id".to_string(), id.to_string())],
-            headers: vec![],
-            body: vec![],
-            peer: String::new(),
-        }, Some(uid))
+        self.get_playlist(&Request::get("/api/playlist", &[("id", &id)]), Some(uid))
     }
 
     fn playlist_rename(&self, req: &Request, uid: Option<&str>) -> Response {

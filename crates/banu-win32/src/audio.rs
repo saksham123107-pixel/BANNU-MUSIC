@@ -8,68 +8,6 @@
 
 #![allow(non_snake_case)]
 
-#[cfg(windows)]
-mod winmm {
-    use super::{BUFFERS, CHUNK, OUT_RATE, Song};
-    use std::ffi::c_void;
-
-    pub type HANDLE = isize;
-    pub type HWAVEOUT = HANDLE;
-    
-    const WAVE_MAPPER: u32 = 0xFFFF_FFFF;
-    const CALLBACK_NULL: u32 = 0x0000_0000;
-    const WAVE_FORMAT_PCM: u16 = 1;
-    const WHDR_DONE: u32 = 0x0000_0001;
-    const WHDR_PREPARED: u32 = 0x0000_0002;
-    const MMSYSERR_NOERROR: u32 = 0;
-    
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct WaveFormatEx {
-        tag: u16,
-        channels: u16,
-        samples_per_sec: u32,
-        avg_bytes_per_sec: u32,
-        block_align: u16,
-        bits_per_sample: u16,
-        cb_size: u16,
-    }
-    
-    #[repr(C)]
-    struct WaveHdr {
-        data: *mut i16,
-        buffer_length: u32,
-        bytes_recorded: u32,
-        user: usize,
-        flags: u32,
-        loops: u32,
-        next: *mut WaveHdr,
-        reserved: usize,
-    }
-    
-    #[link(name = "winmm")]
-    extern "system" {
-        fn waveOutOpen(
-            phwo: *mut HWAVEOUT,
-            device: u32,
-            format: *const WaveFormatEx,
-            callback: usize,
-            instance: usize,
-            flags: u32,
-        ) -> u32;
-        fn waveOutPrepareHeader(hwo: HWAVEOUT, hdr: *mut WaveHdr, size: u32) -> u32;
-        fn waveOutUnprepareHeader(hwo: HWAVEOUT, hdr: *mut WaveHdr, size: u32) -> u32;
-        fn waveOutWrite(hwo: HWAVEOUT, hdr: *mut WaveHdr, size: u32) -> u32;
-        fn waveOutReset(hwo: HWAVEOUT) -> u32;
-        fn waveOutClose(hwo: HWAVEOUT) -> u32;
-        fn waveOutSetVolume(hwo: HWAVEOUT, volume: u32) -> u32;
-        fn waveOutPause(hwo: HWAVEOUT) -> u32;
-        fn waveOutRestart(hwo: HWAVEOUT) -> u32;
-        fn timeBeginPeriod(period: u32) -> u32;
-        fn timeEndPeriod(period: u32) -> u32;
-    }
-}
-
 /// A decoded song. We only ship 22.05 kHz mono 16-bit WAVs, so decoding is a
 /// copy — but a mismatched rate is resampled linearly rather than refused.
 pub struct Song {
@@ -169,6 +107,68 @@ pub fn load_wav(path: &std::path::Path) -> Option<Song> {
 pub const OUT_RATE: u32 = 22050;
 pub const BUFFERS: usize = 3;
 pub const CHUNK: usize = 4096; // samples per buffer (~186 ms at 22.05 kHz)
+
+/// The WinMM device layer: opens the output device once, keeps three buffers
+/// queued, and refills them from the current song as they drain.
+#[cfg(windows)]
+mod winmm {
+    use super::{Song, BUFFERS, CHUNK, OUT_RATE};
+    use std::ffi::c_void;
+
+    pub type HWAVEOUT = isize;
+
+    const WAVE_MAPPER: u32 = 0xFFFF_FFFF;
+    const CALLBACK_NULL: u32 = 0x0000_0000;
+    const WAVE_FORMAT_PCM: u16 = 1;
+    const WHDR_DONE: u32 = 0x0000_0001;
+    const WHDR_PREPARED: u32 = 0x0000_0002;
+    const MMSYSERR_NOERROR: u32 = 0;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct WaveFormatEx {
+        tag: u16,
+        channels: u16,
+        samples_per_sec: u32,
+        avg_bytes_per_sec: u32,
+        block_align: u16,
+        bits_per_sample: u16,
+        cb_size: u16,
+    }
+
+    #[repr(C)]
+    struct WaveHdr {
+        data: *mut i16,
+        buffer_length: u32,
+        bytes_recorded: u32,
+        user: usize,
+        flags: u32,
+        loops: u32,
+        next: *mut WaveHdr,
+        reserved: usize,
+    }
+
+    #[link(name = "winmm")]
+    extern "system" {
+        fn waveOutOpen(
+            phwo: *mut HWAVEOUT,
+            device: u32,
+            format: *const WaveFormatEx,
+            callback: usize,
+            instance: usize,
+            flags: u32,
+        ) -> u32;
+        fn waveOutPrepareHeader(hwo: HWAVEOUT, hdr: *mut WaveHdr, size: u32) -> u32;
+        fn waveOutUnprepareHeader(hwo: HWAVEOUT, hdr: *mut WaveHdr, size: u32) -> u32;
+        fn waveOutWrite(hwo: HWAVEOUT, hdr: *mut WaveHdr, size: u32) -> u32;
+        fn waveOutReset(hwo: HWAVEOUT) -> u32;
+        fn waveOutClose(hwo: HWAVEOUT) -> u32;
+        fn waveOutSetVolume(hwo: HWAVEOUT, volume: u32) -> u32;
+        fn waveOutPause(hwo: HWAVEOUT) -> u32;
+        fn waveOutRestart(hwo: HWAVEOUT) -> u32;
+        fn timeBeginPeriod(period: u32) -> u32;
+        fn timeEndPeriod(period: u32) -> u32;
+    }
 
     pub struct Player {
         hwo: HWAVEOUT,

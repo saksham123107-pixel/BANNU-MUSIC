@@ -394,6 +394,7 @@ impl App {
             .map(|h| h.action.clone())
     }
 
+    /// Recompute which card the pointer is over; true if the picture changed.
     pub fn hover_at(&mut self, x: i32, y: i32) -> bool {
         let new = self.hits.iter().position(|h| h.contains(x, y));
         let changed = new != self.hover || self.hover_point != Some((x, y));

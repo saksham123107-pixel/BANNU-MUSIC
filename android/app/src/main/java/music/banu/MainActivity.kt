@@ -81,8 +81,10 @@ private fun initialsOf(label: String): String =
     label.split(' ').filter { it.isNotBlank() }.take(2)
         .map { it.first().uppercaseChar() }.joinToString("")
 
+/** Artwork for a track/album, drawn in-process: a stable two-tone gradient per
+ *  id plus initials — same idea as the Windows app's covers. */
 @Composable
-private fun Cover(id: String, label: String, size: Int, radius: Int) {
+private fun ArtTile(id: String, label: String, size: Int, radius: Int) {
     Box(
         Modifier.size(size.dp).clip(RoundedCornerShape(radius.dp)).background(coverBrush(id)),
         contentAlignment = Alignment.Center,
@@ -92,7 +94,7 @@ private fun Cover(id: String, label: String, size: Int, radius: Int) {
 }
 
 @Composable
-private fun CoverFill(id: String, label: String) {
+private fun ArtFill(id: String, label: String) {
     Box(Modifier.fillMaxSize().background(coverBrush(id)), contentAlignment = Alignment.Center) {
         Text(initialsOf(label), color = Color.White, fontWeight = FontWeight.Black, fontSize = 48.sp)
     }
@@ -241,7 +243,7 @@ private fun HomeScreen(state: UiState, vm: BanuViewModel, onAccount: () -> Unit)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(state.home.albums, key = { it.id }) { a ->
                     Column(Modifier.width(130.dp)) {
-                        Cover(id = a.id, label = a.title, size = 130, radius = 12)
+                        ArtTile(id = a.id, label = a.title, size = 130, radius = 12)
                         Text(a.title, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(a.artist, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -355,7 +357,7 @@ private fun LibraryScreen(state: UiState, vm: BanuViewModel) {
                 Modifier.fillMaxWidth().clickable { },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Cover(id = p.id, label = p.title, size = 48, radius = 8)
+                ArtTile(id = p.id, label = p.title, size = 48, radius = 8)
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(p.name, color = Color.White, fontSize = 14.sp, maxLines = 1)
@@ -373,7 +375,7 @@ private fun TrackCard(t: Track, onClick: () -> Unit) {
     Column(
         Modifier.width(132.dp).clip(RoundedCornerShape(12.dp)).clickable { onClick() },
     ) {
-        Cover(id = t.id, label = t.title, size = 132, radius = 12)
+        ArtTile(id = t.id, label = t.title, size = 132, radius = 12)
         Spacer(Modifier.height(6.dp))
         Text(t.title, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(t.artist, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -386,7 +388,7 @@ private fun TrackRow(t: Track, liked: Boolean, onClick: () -> Unit, onLike: () -
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onClick() }.padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(id = t.id, label = t.title, size = 44, radius = 8)
+        ArtTile(id = t.id, label = t.title, size = 44, radius = 8)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(t.title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -415,7 +417,7 @@ private fun NowPlayingBar(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clickable { onOpen() },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Cover(id = now.id, label = now.title, size = 42, radius = 8)
+            ArtTile(id = now.id, label = now.title, size = 42, radius = 8)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(now.title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -452,7 +454,7 @@ private fun PlayerSheet(state: UiState, vm: BanuViewModel, onClose: () -> Unit) 
             }
             Spacer(Modifier.height(24.dp))
             Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))) {
-                CoverFill(id = now.id, label = now.title)
+                ArtFill(id = now.id, label = now.title)
             }
             Spacer(Modifier.height(22.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

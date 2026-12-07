@@ -42,6 +42,16 @@ impl Request {
         }
     }
 
+    /// `Authorization: Bearer <token>` (or `?auth=`), which is how the app
+    /// layer identifies a user without a transport.
+    pub fn token(&self) -> Option<String> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+            .and_then(|(_, v)| v.trim().strip_prefix("Bearer ").map(|t| t.trim().to_string()))
+            .or_else(|| self.param("auth"))
+    }
+
     pub fn param(&self, name: &str) -> Option<String> {
         self.query
             .iter()
