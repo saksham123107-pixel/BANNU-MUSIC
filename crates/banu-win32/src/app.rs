@@ -1258,6 +1258,17 @@ pub fn build_catalog() -> Catalog {
     let s = |j: &util::Json, k: &str| j.get(k).and_then(|v| v.str()).unwrap_or("").to_string();
     let n = |j: &util::Json, k: &str| j.get(k).and_then(|v| v.u64()).unwrap_or(0);
 
+    // genre -> bundled demo loop, from the catalog's own map
+    let mut genre_demo: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    if let Some(map) = j.get("genreDemo") {
+        for (genre, path) in map.obj().iter() {
+            if let Some(p) = path.str() {
+                genre_demo.insert(genre.clone(), p.to_string());
+            }
+        }
+    }
+    let demo_fallback = || "/media/demo/demo01.wav".to_string();
+
     let mut artists = Vec::new();
     for a in j.get("artists").map(|v| v.arr()).unwrap_or(&[]) {
         artists.push(Artist {
@@ -1310,7 +1321,15 @@ pub fn build_catalog() -> Catalog {
             track_no: n(t, "trackNo") as u16,
             explicit: t.get("explicit").and_then(|v| v.bool()).unwrap_or(false),
             popularity: n(t, "popularity") as u8,
-            audio: t.get("audio").and_then(|v| v.str()).map(|x| x.to_string()),
+            // Every track is audible: its licensed stream if the catalog has
+            // one, otherwise the generated demo loop for its genre.
+            audio: Some(
+                t.get("audio")
+                    .and_then(|v| v.str())
+                    .map(|x| x.to_string())
+                    .or_else(|| genre_demo.get(&s(t, "genre")).cloned())
+                    .unwrap_or_else(demo_fallback),
+            ),
         });
     }
     Catalog::build(tracks, albums, artists)

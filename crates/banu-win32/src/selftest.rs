@@ -77,6 +77,13 @@ pub fn run(data_root: std::path::PathBuf) -> Report {
         home.texts.iter().any(|t| t == "BANU") && types > 100,
         format!("{} draw calls, {} labels", types, home.texts.len()),
     );
+    if !home.texts.iter().any(|t| t == "BANU") {
+        report.ok(
+            "home labels",
+            false,
+            format!("{:?}", home.texts.iter().take(10).collect::<Vec<_>>()),
+        );
+    }
     let covered = home.coverage.iter().filter(|c| **c == 1).count();
     report.ok(
         "home covers the window",

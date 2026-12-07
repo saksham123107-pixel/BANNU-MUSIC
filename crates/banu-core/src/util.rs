@@ -151,6 +151,13 @@ impl Json {
             _ => &[],
         }
     }
+    /// Object members, in document order (empty for any other value).
+    pub fn obj(&self) -> &[(String, Json)] {
+        match self {
+            Json::Obj(kv) => kv,
+            _ => &[],
+        }
+    }
 }
 
 struct Parser<'a> {
