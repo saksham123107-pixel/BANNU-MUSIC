@@ -185,6 +185,11 @@ const MIME = {
 function sendFile(req, res, filePath, cache = "no-cache") {
   let stat;
   try { stat = fs.statSync(filePath); } catch { return err(res, 404, "not found"); }
+  // "/web/" and any directory URL resolve to its index.html.
+  if (stat.isDirectory()) {
+    filePath = path.join(filePath, "index.html");
+    try { stat = fs.statSync(filePath); } catch { return err(res, 404, "not found"); }
+  }
   if (!stat.isFile()) return err(res, 404, "not found");
   const type = MIME[path.extname(filePath).toLowerCase()] || "application/octet-stream";
   const range = req.headers.range;
@@ -247,7 +252,7 @@ const server = http.createServer(async (req, res) => {
 
   try {
     /* static */
-    if (p === "/" ) { res.writeHead(302, { Location: "/web/" }); return res.end(); }
+    if (p === "/" || p === "/web") { res.writeHead(302, { Location: "/web/" }); return res.end(); }
     if (p.startsWith("/media/") || p.startsWith("/web/")) {
       const rel = p.replace(/^\/+/, "").replace(/\.\./g, "");
       const file = path.join(ROOT, rel);

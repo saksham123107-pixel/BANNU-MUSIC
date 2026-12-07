@@ -138,7 +138,8 @@ impl App {
                     return self.static_file(req);
                 }
                 if path == "/" || path.is_empty() {
-                    return Response::redirect("/web/index.html");
+                    // "/web/" resolves to its index.html (see serve_path).
+                    return Response::redirect("/web/");
                 }
                 if !path.starts_with("/api/") {
                     return self.asset(req);
@@ -782,7 +783,7 @@ impl App {
         let rel = req.path.trim_start_matches('/').replace("..", "");
         let candidates = [self.root.join("web").join(&rel), self.root.join(&rel)];
         for c in candidates.iter() {
-            if c.is_file() {
+            if c.is_file() || c.is_dir() {
                 return serve_path(c);
             }
         }
@@ -791,9 +792,17 @@ impl App {
 }
 
 fn serve_path(path: &std::path::Path) -> Response {
-    let Ok(bytes) = std::fs::read(path) else {
+    // "/web/" (and any directory URL) resolves to its index.html, so the
+    // Windows launcher and the PWA start_url both work.
+    let resolved: std::path::PathBuf = if path.is_dir() {
+        path.join("index.html")
+    } else {
+        path.to_path_buf()
+    };
+    let Ok(bytes) = std::fs::read(&resolved) else {
         return Response::error(404, "not found");
     };
+    let path = resolved.as_path();
     let ct = content_type(path);
     let mut r = Response::new(200, ct, bytes);
     if ct.starts_with("image/") || ct.starts_with("font/") || ct.contains("wasm") {

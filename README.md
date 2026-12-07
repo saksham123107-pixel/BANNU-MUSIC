@@ -24,6 +24,13 @@ npm start                                # → http://127.0.0.1:3000/web/
 
 <p align="center"><em>Home › Search › Library › Queue › Now playing — one responsive UI for phone and PC.</em></p>
 
+```
+CI status:  Windows PC · engine ..................................... PASS
+            Windows · boots banu-server.exe + 18 API checks ........ PASS
+            Android phone · APK build (JDK 17 + SDK 35) ............ PASS
+            Player UI · 18 API checks + 16 jsdom UI checks ......... PASS
+```
+
 ---
 
 ## What you get
