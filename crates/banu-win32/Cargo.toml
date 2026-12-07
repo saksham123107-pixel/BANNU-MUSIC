@@ -1,0 +1,16 @@
+[package]
+name = "banu-win32"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BANU MUSIC for Windows — a native Win32 window with its own renderer and audio, no browser."
+
+# Native deps only: winmm (audio) and gdi32/user32 (window + drawing), all
+# Windows system DLLs. No crates.io dependencies, so it builds offline.
+[target.'cfg(windows)'.dependencies]
+
+[[bin]]
+name = "banu"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.build-dependencies]
