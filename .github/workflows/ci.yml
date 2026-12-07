@@ -11,13 +11,10 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
-  rust:
-    name: Rust · ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+  # ───────────────────────── Windows PC · engine ─────────────────────────
+  windows:
+    name: Windows PC · engine
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -36,52 +33,84 @@ jobs:
         continue-on-error: true
         run: cargo clippy --workspace --all-targets -- -W clippy::all
 
-      # These two are the gate: the workspace must compile and pass tests
-      # on every OS with zero external crates.
+      # The gate: must compile and pass tests on Windows.
       - name: Test
-        run: cargo test --workspace --all-targets
+        shell: pwsh
+        run: |
+          cargo test --workspace --all-targets 2>&1 | Tee-Object -FilePath test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Report test failure
+        if: failure()
+        shell: bash
+        run: bash scripts/report-ci.sh test.log "Windows · cargo test"
 
       - name: Build release
         run: cargo build --workspace --release
 
-      - name: Upload binary
-        if: matrix.os == 'ubuntu-latest'
+      - name: Smoke test the real server
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\target\release\banu-server.exe `
+               -ArgumentList "--port","8099","--root","." -PassThru
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8099/api/health | Out-Null; $ok = $true; break }
+              catch { Start-Sleep -Milliseconds 250 }
+            }
+            if (-not $ok) { throw "server did not start" }
+            node scripts/smoke.mjs http://127.0.0.1:8099
+            if ($LASTEXITCODE -ne 0) { throw "api smoke failed" }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload server
         uses: actions/upload-artifact@v4
         with:
-          name: banu-server-linux-x86_64
-          path: target/release/banu-server
+          name: banu-server-windows-x86_64
+          path: target/release/banu-server.exe
           if-no-files-found: error
 
-  api-smoke:
-    name: API smoke test
-    needs: rust
+  # ───────────────────────── Android phone · APK ─────────────────────────
+  android:
+    name: Android phone · APK
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+
+      - name: Install JDK 17
+        uses: actions/setup-java@v4
         with:
-          node-version: "20"
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+          distribution: temurin
+          java-version: "17"
 
-      - name: Build server
-        run: cargo build --release --workspace
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Boot the Rust engine and probe every route
-        run: |
-          ./target/release/banu-server --port 8099 --root . &
-          SERVER=$!
-          for i in $(seq 1 50); do
-            curl -sf http://127.0.0.1:8099/api/health >/dev/null && break
-            sleep 0.2
-          done
-          node scripts/smoke.mjs http://127.0.0.1:8099
-          STATUS=$?
-          kill $SERVER
-          exit $STATUS
+      # The repo ships no binary wrapper jar, so install Gradle explicitly.
+      - name: Install Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
 
+      - name: Build debug APK
+        run: gradle --no-daemon --stacktrace assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: banu-music-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  # ──────────────────── web client (served by both apps) ────────────────
   web:
-    name: Web assets + UI test
+    name: Player UI (shared by PC + Android)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,12 +118,21 @@ jobs:
         with:
           node-version: "20"
       - run: npm install --no-audit --no-fund
+
       - name: Start preview server
         run: |
-          node scripts/serve.mjs &
-          for i in $(seq 1 50); do
+          node scripts/serve.mjs > preview.log 2>&1 &
+          for i in $(seq 1 60); do
             curl -sf http://127.0.0.1:3000/api/health >/dev/null && break
-            sleep 0.2
+            sleep 0.25
           done
+
+      - name: API contract (18 checks)
+        run: node scripts/smoke.mjs http://127.0.0.1:3000
+
       - name: UI smoke test (jsdom)
         run: node web/tests/uitest.mjs
+
+      - name: Report failure
+        if: failure()
+        run: cat preview.log > /tmp/fail.log 2>/dev/null; bash scripts/report-ci.sh /tmp/fail.log "web UI"

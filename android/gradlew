@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# BANU MUSIC — Gradle bootstrap.
+#
+# This project ships no binary wrapper jar (so the repo stays reviewable and
+# clone-light). Instead this script finds a usable Gradle and delegates:
+#
+#   1. ./gradlew                    → $GRADLE_HOME/bin/gradle, then PATH, then download
+#   2. android/gradle/wrapper/gradle-wrapper.jar exists → use the real wrapper
+#
+# Requires: bash, curl or wget, unzip, JDK 17+.
+set -euo pipefail
+
+VERSION="8.10.2"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$DIR"
+
+# 0) A real wrapper jar, if someone generated one with `gradle wrapper`.
+if [ -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+  exec java -classpath gradle/wrapper/gradle-wrapper.jar \
+    -Dorg.gradle.appname=gradlew org.gradle.wrapper.GradleWrapperMain "$@"
+fi
+
+# 1) GRADLE_HOME
+if [ -n "${GRADLE_HOME:-}" ] && [ -x "$GRADLE_HOME/bin/gradle" ]; then
+  exec "$GRADLE_HOME/bin/gradle" "$@"
+fi
+
+# 2) PATH
+if command -v gradle >/dev/null 2>&1; then
+  exec gradle "$@"
+fi
+
+# 3) Cache, then download the distribution once.
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/banu-gradle/$VERSION"
+GRADLE_BIN="$CACHE/gradle-$VERSION/bin/gradle"
+
+if [ ! -x "$GRADLE_BIN" ]; then
+  echo "BANU: Gradle $VERSION not found — downloading once into $CACHE" >&2
+  mkdir -p "$CACHE"
+  ZIP="$CACHE/gradle-$VERSION-bin.zip"
+  URL="https://services.gradle.org/distributions/gradle-$VERSION-bin.zip"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fSL "$URL" -o "$ZIP"
+  else
+    wget -q "$URL" -O "$ZIP"
+  fi
+  unzip -q -o "$ZIP" -d "$CACHE"
+  rm -f "$ZIP"
+fi
+
+exec "$GRADLE_BIN" "$@"

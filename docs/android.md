@@ -1,125 +1,65 @@
-# BANU MUSIC · Android app (Kotlin + Media3)
+# BANU MUSIC · Android app
 
-The phone client. Kotlin/Compose for UI and playback (the platform's audio stack
-is the fastest path on Android), talking to the same Rust API the PC and web
-clients use — so search, queue, likes and playlists are shared across devices.
+Kotlin + Jetpack Compose + Media3/ExoPlayer. A real Gradle project in
+`android/` — CI builds the APK on every push.
 
 ```
 android/
-  app/src/main/java/music/banu/BanuApp.kt        # Compose UI + API client + ViewModel
-  app/src/main/java/music/banu/PlayerService.kt  # Media3 background playback
+  settings.gradle.kts · build.gradle.kts · gradle.properties
+  app/build.gradle.kts · proguard-rules.pro
+  app/src/main/AndroidManifest.xml
+  app/src/main/res/{values,drawable}/
+  app/src/main/java/music/banu/
+    BanuApplication.kt   app + shared OkHttp client
+    BanuApi.kt           models, JSON, networking
+    BanuViewModel.kt     StateFlow state holder
+    MainActivity.kt      Compose UI (Home / Search / Library / Player / Auth)
+    PlayerService.kt     Media3 background playback + lock screen
 ```
-
-## Gradle module files
-
-`android/settings.gradle.kts`
-
-```kotlin
-pluginManagement {
-    repositories { google(); mavenCentral(); gradlePluginPortal() }
-}
-dependencyResolutionManagement {
-    repositories { google(); mavenCentral() }
-}
-rootProject.name = "BANU MUSIC"
-include(":app")
-```
-
-`android/app/build.gradle.kts`
-
-```kotlin
-plugins {
-    id("com.android.application") version "8.7.0"
-    id("org.jetbrains.kotlin.android") version "2.0.21"
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.0.21"
-}
-
-android {
-    namespace = "music.banu"
-    compileSdk = 35
-    defaultConfig {
-        applicationId = "music.banu"
-        minSdk = 24
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
-    }
-    buildFeatures { compose = true }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions { jvmTarget = "17" }
-}
-
-dependencies {
-    val compose = "1.7.5"
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.compose.ui:ui:$compose")
-    implementation("androidx.compose.material3:material3:1.3.1")
-    implementation("androidx.media3:media3-exoplayer:1.5.0")
-    implementation("androidx.media3:media3-session:1.5.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-}
-```
-
-`android/app/src/main/AndroidManifest.xml`
-
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <application
-        android:label="BANU MUSIC"
-        android:theme="@style/Theme.Material3.DayNight.NoActionBar"
-        android:usesCleartextTraffic="true">
-        <activity android:name=".MainActivity" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-        <service
-            android:name=".PlayerService"
-            android:exported="true"
-            android:foregroundServiceType="mediaPlayback">
-            <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
-            </intent-filter>
-        </service>
-    </application>
-</manifest>
-```
-
-## Pointing the app at your server
-
-`BanuApi.BASE` defaults to `http://10.0.2.2:8080`, which is the emulator's route
-to the host machine. On a real phone, set it to your computer's LAN address
-(`http://192.168.x.x:8080`) and run the server with `--host 0.0.0.0`.
 
 ## Build
 
 ```bash
+# requirements: JDK 17+, Android SDK (ANDROID_HOME)
 cd android
-gradle wrapper --gradle-version 8.10      # once
-./gradlew assembleDebug                   # build/android/outputs/apk/debug/
+./gradlew assembleDebug        # → app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+`./gradlew` is a bootstrap script (no binary wrapper jar is committed): it uses
+`$GRADLE_HOME`, then `gradle` on `PATH`, then downloads Gradle 8.10.2 once.
+If you prefer the standard wrapper, run `gradle wrapper --gradle-version 8.10.2`
+once and the script will use it from then on.
+
+Or straight from CI: **Actions → CI → Android phone · APK** → download
+`banu-music-android-debug`.
+
+## Point it at your PC
+
+`BanuApi.base` defaults to `http://10.0.2.2:8080` — the emulator's route to the
+host machine. On a real phone:
+
+1. Start the engine on your PC: `banu-server --host 0.0.0.0 --port 8080`
+2. Find your LAN IP (`ipconfig` → `192.168.x.x`)
+3. In the app, call `BanuApi.setBase("http://192.168.1.7:8080")`
+   (or change the default in `BanuApi.kt`).
+
+Both devices must be on the same Wi-Fi. For internet use, put the engine behind
+HTTPS (Caddy/nginx) and set the https URL.
+
+## Phone ⇄ PC sync
+
+Both apps speak to the same queue, so:
+
+* play a song on the phone → **Next** on the PC skips with it,
+* likes and playlists written on either device appear on the other,
+* `myLibrary`, `recent` and `top genres` are computed server-side once.
+
 ## Latency notes
 
-* `OkHttpClient` is a singleton with connection reuse — no handshake per tap.
-* ExoPlayer starts on the first `moov`/data bytes; the Rust server answers
-  `Range:` requests, so seeking does not re-download.
-* Covers are cached by the service worker on web and by Coil on Android.
-* `PlayerService` keeps playback alive with a locked screen and reports metadata
-  to the lock screen, Bluetooth and Android Auto.
+* One process-wide `OkHttpClient` (connection reuse, no handshake per tap).
+* Search is debounced 90 ms and answered by the inverted index (< 1 ms).
+* ExoPlayer starts after ~1 s of buffered media; the buffer knobs in
+  `PlayerService` are tuned for that.
+* `MediaItem` Range requests mean seeking does not re-download.
+* Covers are small generated SVGs, cached by Coil.

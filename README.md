@@ -16,7 +16,7 @@ BANU MUSIC  ·  Rust engine
 ```bash
 # Option 1 — the real thing (Rust, no dependencies, builds offline)
 cargo run --release -p banu-server -- --port 8080
-open http://127.0.0.1:8080/web/          # Windows: start ...
+# then open http://127.0.0.1:8080/web/   (Windows: start http://127.0.0.1:8080/web/)
 
 # Option 2 — browser preview without a Rust toolchain (same API, same UI)
 npm start                                # → http://127.0.0.1:3000/web/
@@ -38,22 +38,43 @@ npm start                                # → http://127.0.0.1:3000/web/
 | **Accounts** | Email + password (SHA-256, 12k rounds, per-user salt), bearer tokens |
 | **Multi-device** | One shared queue: hit next on your phone, the PC skips too |
 | **Artwork** | Generated SVG covers — instant, cacheable, zero assets to ship |
-| **Installable** | PWA + service worker (works offline); Tauri desktop; Kotlin/Android app |
+| **Installable** | PWA + service worker (works offline) on PC; native APK on Android |
 
-## Platform strategy — different language per platform, one engine
+## Two platforms: Windows PC + Android
 
-You asked whether PC and phone should be written in different languages. **They
-are** — but the part that has to be fast is shared:
+You asked for different languages per platform. **They are different** — but the
+engine is shared, so behaviour can never drift:
 
-| platform | shell | language | why |
+| platform | app | language | what it is |
 |---|---|---|---|
-| **PC** | Tauri window (`desktop/`) | **Rust** | native WebView, ~10 MB binary, hardware decode |
-| **Phone** | `android/` | **Kotlin** + Compose + Media3/ExoPlayer | first-class lock-screen/Bluetooth/AAudio playback |
-| **Both** | `web/` PWA | vanilla JS (~30 KB) | one UI, installs anywhere, works offline |
-| **All of them** | `crates/` | **Rust**, zero deps | search, catalog, queue, library, streaming — single source of truth |
+| **Windows PC** | `crates/banu-server` + `web/` | **Rust** + JS | the engine, plus the player UI in a chromeless app window (Edge/Chrome `--app`) — or the Tauri wrapper in `desktop/` if you want an installer |
+| **Android phone** | `android/` | **Kotlin** + Compose + Media3 | native app: background playback, lock-screen and Bluetooth controls |
+| **Both** | `crates/` | **Rust**, zero deps | search, catalog, queue, library, streaming — one source of truth |
 
-No logic is duplicated: every shell talks to the same JSON API, so a fix in the
-engine lands on all three platforms at once.
+Same account, same likes, same playlists, **same queue**: hit next on the phone
+and the PC skips with it.
+
+### Windows
+
+```powershell
+cargo build --release -p banu-server
+.\target\release\banu-server.exe --port 8080 --root .
+# then open http://127.0.0.1:8080/web/  — or use the launcher for a window:
+#   start msedge --app=http://127.0.0.1:8080/web/ --window-size=1280,820
+```
+
+`v*` tags publish a `BANU-MUSIC-windows.zip` containing the exe, the UI, the
+catalog and a **Start BANU MUSIC.bat** launcher.
+
+### Android
+
+```bash
+cd android && ./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+The APK is built by CI on every push (**Actions → CI → Android phone · APK**).
+See `docs/android.md` for pointing the phone at your PC.
 
 ## Repository layout
 
@@ -64,8 +85,8 @@ crates/
   banu-server-app/  the API surface (routing + JSON rendering)
   banu-server/      the `banu-server` binary
 web/                the player UI (index.html, assets/, sw.js, manifest)
-desktop/            Rust + Tauri PC shell
-android/            Kotlin + Media3 phone app
+android/            Kotlin + Compose + Media3 phone app (real Gradle project)
+desktop/            optional Rust + Tauri wrapper for a native installer
 scripts/
   serve.mjs         Node mirror of the API (browser preview + CI)
   smoke.mjs         contract test that runs against Rust *or* Node
@@ -73,7 +94,7 @@ scripts/
   gen_audio.py      regenerate the demo audio loops
 data/catalog.json   the catalog (single source of truth)
 media/demo/*.wav    generated instrumental loops
-docs/               architecture.md · catalog.md · android.md · native-window.md
+docs/               architecture.md · catalog.md · android.md
 ```
 
 ## Latency, measured not promised
@@ -102,10 +123,14 @@ node scripts/smoke.mjs              # 18 API contract checks (Rust or Node)
 node web/tests/uitest.mjs           # 16 UI checks in jsdom (needs --start server)
 ```
 
-CI (`.github/workflows/ci.yml`) compiles and tests on **Linux, macOS and
-Windows**, then boots the Rust server and runs the same API contract plus the
-jsdom UI suite. `.github/workflows/release.yml` publishes signed-per-platform
-archives on `v*` tags.
+CI (`.github/workflows/ci.yml`) does two things that matter:
+
+* **Windows PC** — `cargo test` + release build + boots the real
+  `banu-server.exe` and runs the 18-check API contract against it.
+* **Android phone** — builds the debug APK with JDK 17 and the Android SDK.
+
+A third job covers the shared player UI (jsdom). `.github/workflows/release.yml`
+publishes `BANU-MUSIC-windows.zip` and `BANU-MUSIC-android.apk` on `v*` tags.
 
 ## About the catalogue
 

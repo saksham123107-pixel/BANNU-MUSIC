@@ -60,7 +60,8 @@ json.dump({"version": 1, "artists": artists, "albums": albums, "tracks": tracks}
           open("data/catalog.json", "w"))
 ```
 
-Then `cargo run --release -p banu-server -- --root .`. Duration comes from an
+Then `cargo run --release -p banu-server -- --root .` (or on Android: point
+`BanuApi.base` at that server). Duration comes from an
 `ffprobe` pass if you want accurate times; the engine does not require it.
 
 ### Importing from Spotify

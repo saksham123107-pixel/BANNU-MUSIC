@@ -1,10 +1,17 @@
+/* BANU MUSIC — UI smoke test (jsdom).
+ *
+ * Drives the real app.js against the live API: home, search, signup, likes,
+ * queue. Run against either the Node preview server or the Rust engine:
+ *   node web/tests/uitest.mjs            # defaults to 127.0.0.1:3000
+ *   BANU_BASE=http://127.0.0.1:8099 node web/tests/uitest.mjs
+ */
 import { JSDOM } from "jsdom";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const BASE = process.env.BANU_BASE || "http://127.0.0.1:3000";
+const BASE = process.env.BANU_BASE || process.env.BANU_BASE_URL || "http://127.0.0.1:3000";
 
 const errors = [];
 const dom = new JSDOM(fs.readFileSync(path.join(REPO, "web/index.html"), "utf8"), {
@@ -55,7 +62,7 @@ check("latency pill updated", $("#latency-value").textContent !== "–", $("#lat
 // Click a card play button → queue + player
 const fab = $("[data-play]");
 fab.dispatchEvent(new window.Event("click", { bubbles: true }));
-await sleep(700);
+await sleep(1200);
 check("player shows a track", $("#now-title").textContent !== "Nothing playing", $("#now-title").textContent);
 check("player art set", ($("#now-art").style.backgroundImage || "").includes("/api/cover/"));
 check("audio src assigned", !!$("#audio").src, $("#audio").src.split("/").slice(-1)[0]);
@@ -63,55 +70,58 @@ check("audio src assigned", !!$("#audio").src, $("#audio").src.split("/").slice(
 // Navigate to search
 [...window.document.querySelectorAll(".nav-item")].find((b) => b.dataset.view === "search")
   .dispatchEvent(new window.Event("click", { bubbles: true }));
-await sleep(600);
+await sleep(1400);
 check("genre tiles on search", $$(".tile").length >= 12, `${$$(".tile").length} tiles`);
 
 // Search flow
 const input = $("#search-input");
 input.value = "midnight";
 input.dispatchEvent(new window.Event("input", { bubbles: true }));
-await sleep(700);
+await sleep(1200);
 check("search returns songs", $$(".track").length > 0, `${$$(".track").length} song rows`);
 check("search top result", !!$(".card"), $(".card .ct")?.textContent || "");
 
 // Library without auth
 [...window.document.querySelectorAll(".nav-item")].find((b) => b.dataset.view === "library")
   .dispatchEvent(new window.Event("click", { bubbles: true }));
-await sleep(600);
+await sleep(1400);
 check("library prompts sign-in", !!$("#signin-cta"), $("#view h1")?.textContent || "");
 
 // Sign up through the modal
 $("#signin-cta").dispatchEvent(new window.Event("click", { bubbles: true }));
 await sleep(200);
 $("#auth-switch-btn").dispatchEvent(new window.Event("click", { bubbles: true }));
-await sleep(100);
+await sleep(600);
 const form = $("#auth-form");
 form.querySelector("[name=name]").value = "UI Tester";
 form.querySelector("[name=email]").value = `ui${Date.now()}@test.dev`;
 form.querySelector("[name=password]").value = "secret1";
 form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
-await sleep(1200);
+for (let i = 0; i < 60 && !window.localStorage.getItem("banu.token"); i++) await sleep(100);
 check("signup stored token", !!window.localStorage.getItem("banu.token"), [$("#auth-error")?.textContent, $("#auth-title")?.textContent].join(" | "));
 check("avatar updated", $("#avatar").textContent === "U", $("#avatar").textContent);
 
 // Like a track from search results (track lists carry the like buttons)
 [...window.document.querySelectorAll(".nav-item")].find((b) => b.dataset.view === "search")
   .dispatchEvent(new window.Event("click", { bubbles: true }));
-await sleep(500);
+await sleep(1400);
 const si = $("#search-input");
 si.value = "neon";
 si.dispatchEvent(new window.Event("input", { bubbles: true }));
-await sleep(800);
+await sleep(1200);
 const likeBtn = $("[data-like]");
 const likeId = likeBtn.dataset.like;
+const likedBefore = likeBtn.classList.contains("liked");
 likeBtn.dispatchEvent(new window.Event("click", { bubbles: true }));
-await sleep(700);
+// poll instead of guessing at a delay
+for (let i = 0; i < 40 && likeBtn.classList.contains("liked") === likedBefore; i++) await sleep(100);
+await sleep(300);
 const mirrored = $$("[data-like]").filter((b) => b.dataset.like === likeId && b.classList.contains("liked"));
 check("like button toggles", likeBtn.classList.contains("liked") || mirrored.length > 0, `${$$(".liked").length} liked / ${likeId}`);
 
 // Queue drawer
 $("#btn-queue").dispatchEvent(new window.Event("click", { bubbles: true }));
-await sleep(300);
+await sleep(1200);
 check("queue drawer opens", $("#drawer").classList.contains("open"), `${$$("#drawer-body .track").length} queued`);
 
 console.log(report.join("\n"));

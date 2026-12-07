@@ -2,10 +2,11 @@
 .PHONY: help run web test test-rust test-api test-ui build clean catalog audio stats
 
 help:
-	@echo "BANU MUSIC"
+	@echo "BANU MUSIC  (Windows PC + Android)"
 	@echo "  make run         build + run the Rust engine on :8080"
 	@echo "  make web         run the Node preview server on :3000 (no Rust needed)"
-	@echo "  make build       release binaries"
+	@echo "  make pc          build the Windows release + a self-contained dist/"
+	@echo "  make apk         build the Android debug APK (needs JDK 17 + Gradle)"
 	@echo "  make test        rust + api + ui tests"
 	@echo "  make catalog     regenerate data/catalog.json"
 	@echo "  make audio       regenerate media/demo/*.wav"
@@ -19,6 +20,15 @@ web:
 
 build:
 	cargo build --release --workspace
+
+pc: build
+	mkdir -p dist/BANU-MUSIC-windows
+	cp target/release/banu-server dist/BANU-MUSIC-windows/
+	cp -r web media data docs README.md dist/BANU-MUSIC-windows/
+
+apk:
+	cd android && gradle --no-daemon assembleDebug
+	@echo "APK: android/app/build/outputs/apk/debug/app-debug.apk"
 
 test: test-rust test-api test-ui
 

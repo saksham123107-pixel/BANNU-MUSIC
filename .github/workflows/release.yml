@@ -1,4 +1,4 @@
-name: Release
+name: Release (Windows + Android)
 
 on:
   push:
@@ -9,56 +9,94 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            archive: tar.gz
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.gz
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            archive: zip
+  # ─────────────── Windows PC: self-contained zip ───────────────
+  windows:
+    name: Windows PC · zip
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo build --release --workspace --target ${{ matrix.target }}
+        run: cargo build --release --workspace --target x86_64-pc-windows-msvc
 
-      - name: Package (unix)
-        if: matrix.archive == 'tar.gz'
-        run: |
-          mkdir -p dist/banu-music
-          cp target/${{ matrix.target }}/release/banu-server dist/banu-music/
-          cp -r web media data dist/banu-music/
-          tar -C dist -czf banu-music-${{ matrix.target }}.tar.gz banu-music
-
-      - name: Package (windows)
-        if: matrix.archive == 'zip'
+      - name: Package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist/banu-music | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/banu-server.exe dist/banu-music/
-          Copy-Item web,media,data dist/banu-music/ -Recurse
-          Compress-Archive -Path dist/banu-music -DestinationPath banu-music-${{ matrix.target }}.zip
+          $out = "dist/BANU-MUSIC-windows"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/banu-server.exe $out/
+          Copy-Item web,media,data,docs $out/ -Recurse
+          Copy-Item README.md $out/
+          # One-click launcher: starts the engine and opens the app window.
+          @"
+          @echo off
+          start "" /b "%~dp0banu-server.exe" --port 8080 --root "%~dp0"
+          timeout /t 1 >nul
+          start "" msedge --app=http://127.0.0.1:8080/web/ --window-size=1280,820
+          "@ | Set-Content -Encoding ASCII "$out/Start BANU MUSIC.bat"
+          Compress-Archive -Path $out -DestinationPath BANU-MUSIC-windows.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: banu-music-${{ matrix.target }}
-          path: banu-music-${{ matrix.target }}.${{ matrix.archive }}
+          name: BANU-MUSIC-windows
+          path: BANU-MUSIC-windows.zip
+          if-no-files-found: error
 
+  # ─────────────── Android phone: APK ───────────────
+  android:
+    name: Android phone · APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Rename APK
+        run: |
+          mkdir -p ../dist
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/BANU-MUSIC-android.apk
+
+      - name: Sign release APK (if keystore secrets are set)
+        if: ${{ secrets.BANU_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE: ${{ secrets.BANU_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.BANU_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.BANU_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.BANU_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > ../release.jks
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
+          $BUILD_TOOLS/apksigner sign \
+            --ks ../release.jks --ks-pass pass:"$STORE_PASS" \
+            --ks-key-alias "$KEY_ALIAS" --key-pass pass:"$KEY_PASS" \
+            --out ../dist/BANU-MUSIC-android-signed.apk \
+            app/build/outputs/apk/debug/app-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BANU-MUSIC-android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  # ─────────────── publish on tag ───────────────
   publish:
-    needs: build
+    needs: [windows, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

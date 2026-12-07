@@ -3,25 +3,31 @@
 ## The one-line version
 
 A **dependency-free Rust engine** (search, catalog, library, queue, HTTP) with
-**thin native shells** per platform — Rust/Tauri on desktop, Kotlin/Media3 on
-Android, and a PWA web client that runs on both — all talking to the *same*
-JSON API.
+thin native front ends on the **two target platforms** — the PC player UI served
+by the engine inside an app window, and a Kotlin/Media3 Android app — both
+talking to the *same* JSON API.
 
 ```
-                    ┌─────────────────────────────────────┐
-   phone (Kotlin)   │            Rust engine              │   PC (Tauri)
-   Compose +   ────▶│  crates/banu-core                   │◀──── same /web UI
-   Media3/ExoPlayer │    • catalog + inverted search index│      in a native
-                    │    • library (users, likes, playlists)│     window
-   web/PWA      ────▶│    • queue (atomic, multi-device)   │
-   (any browser)    │    • HTTP/1.1 keep-alive + Range    │
-                    │    • SHA-256 auth (no deps)         │
-                    │  crates/banu-server-app → routes    │
-                    │  crates/banu-server   → binary      │
-                    └─────────────────────────────────────┘
-                                   │
-                     data/catalog.json · data/library.json
-                     media/demo/*.wav  (generated)
+   ANDROID PHONE (Kotlin)                WINDOWS PC (Rust + JS)
+   Compose UI · Media3/ExoPlayer         player UI in a chromeless
+   background playback, lock screen      Edge/Chrome window (--app)
+            │                                      │
+            └──────────────┬───────────────────────┘
+                           ▼
+        ┌──────────────────────────────────────────┐
+        │  Rust engine (zero external crates)      │
+        │  crates/banu-core                       │
+        │    • catalog + inverted search index    │
+        │    • library (users, likes, playlists)  │
+        │    • queue (atomic, multi-device)       │
+        │    • HTTP/1.1 keep-alive + Range        │
+        │    • SHA-256 auth (no deps)             │
+        │  crates/banu-server-app → routes        │
+        │  crates/banu-server     → .exe          │
+        └──────────────────────────────────────────┘
+                           │
+             data/catalog.json · data/library.json
+             media/demo/*.wav  (generated)
 ```
 
 ## Crates
@@ -31,7 +37,8 @@ JSON API.
 | `banu-core` | catalog, search, library, queue, HTTP, JSON, SHA-256 | **zero** |
 | `banu-server-app` | request routing + JSON API surface | `banu-core` |
 | `banu-server` | the `banu-server` binary (flags, banner, boot) | both above |
-| `desktop/banu-desktop` | Tauri window hosting the same UI (separate workspace) | tauri |
+| `android/` | Kotlin + Compose + Media3 phone app | AndroidX, Media3, OkHttp |
+| `desktop/banu-desktop` | *optional* Tauri installer wrapper (own workspace) | tauri |
 
 Zero external crates for the engine is a deliberate performance and reliability
 decision: no version drift, no supply-chain surface, builds offline

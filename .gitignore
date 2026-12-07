@@ -1,14 +1,27 @@
-# build output
+# ── Rust ──
 /target
 /dist
+
+# ── Android / Gradle ──
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/gradle/wrapper/gradle-wrapper.jar
+*.apk
+*.aab
+*.iml
+
+# ── Node (preview server + web tests) ──
 node_modules/
 package-lock.json
 
-# runtime state (users, likes, playlists)
+# ── runtime state (users, likes, playlists) ──
 data/library.json
 data/library.json.tmp
 
-# os noise
+# ── os noise ──
 .DS_Store
 Thumbs.db
 *.log
