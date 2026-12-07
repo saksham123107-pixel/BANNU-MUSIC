@@ -31,10 +31,13 @@ if ! command -v gh >/dev/null 2>&1 || [ -z "${GITHUB_REPOSITORY:-}" ] || [ -z "$
   exit 0
 fi
 
+ERR="$(mktemp 2>/dev/null || echo /tmp/banu-report.err)"
 if gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
-     -F body=@"$BODY_FILE" >/dev/null 2>&1; then
+     -F body=@"$BODY_FILE" >/dev/null 2>"$ERR"; then
   echo "reported failure to commit ${GITHUB_SHA}"
 else
-  echo "could not post comment; printing log instead"
+  echo "could not post commit comment:"
+  cat "$ERR"
+  echo "--- log ---"
   cat "$BODY_FILE"
 fi
