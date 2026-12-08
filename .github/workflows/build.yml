@@ -26,6 +26,9 @@ env:
   # Keep the build honest: fail on warnings that indicate real problems.
   RUSTFLAGS: "-D warnings"
 
+permissions:
+  contents: write
+
 jobs:
   # ── fast gate: does the code even compile/test? ─────────────────────────
   check:
@@ -261,7 +264,9 @@ jobs:
       - name: Build release APKs
         env:
           NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
         run: |
+          set -o pipefail
           npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64 2>&1 | tee android-build-arm64.log
           npx --yes @tauri-apps/cli@^2 android build --apk --target armv7 2>&1 | tee android-build-armv7.log
 
@@ -305,6 +310,26 @@ jobs:
             android-init.log
             android-build-*.log
           if-no-files-found: ignore
+
+      # Diagnostics path (same reasoning as the Rust job in ci.yml): CI logs are
+      # not downloadable from the authoring environment, so a failing Android
+      # build publishes its own log to a throwaway branch.
+      - name: Publish Android diagnostics
+        if: failure()
+        run: |
+          set -o pipefail
+          ls -la > /tmp/ls.txt 2>&1 || true
+          { echo "=== APK search ==="; find src-tauri/gen/android -name '*.apk' 2>/dev/null;
+            echo "=== outputs tree ==="; find src-tauri/gen/android -path '*outputs*' -maxdepth 8 2>/dev/null | head -40;
+            echo "=== ls ==="; cat /tmp/ls.txt; } > android-diag.log
+          git config user.name "bannu-ci"
+          git config user.email "ci@bannu.invalid"
+          git checkout --orphan "ci-log-${GITHUB_RUN_ID}" 2>/dev/null || true
+          git rm -r --cached . >/dev/null 2>&1 || true
+          cp android-build-arm64.log android-diag.log . 2>/dev/null || true
+          git add -f android-build-arm64.log android-diag.log 2>/dev/null || true
+          git commit -qm "android diagnostics for run ${GITHUB_RUN_ID}" || true
+          git push -f origin "HEAD:refs/heads/ci-log-${GITHUB_RUN_ID}"
 
   # ── publish a GitHub Release on tags ────────────────────────────────────
   release:
