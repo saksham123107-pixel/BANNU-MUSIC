@@ -51,7 +51,6 @@ impl Local {
     pub fn artwork_for(path: &Path, cache_dir: &Path) -> Option<PathBuf> {
         use lofty::file::TaggedFileExt;
         use lofty::probe::Probe;
-        use lofty::tag::Accessor;
 
         let tagged = Probe::open(path).ok()?.read().ok()?;
         let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
@@ -95,7 +94,7 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<Track>) {
 /// Read what we can; a file without tags still becomes a playable track using
 /// its filename, because refusing it would be worse for the user.
 fn read_tags(path: &Path) -> Option<Track> {
-    use lofty::file::TaggedFileExt;
+    use lofty::file::{AudioFile, TaggedFileExt};
     use lofty::probe::Probe;
     use lofty::tag::Accessor;
 

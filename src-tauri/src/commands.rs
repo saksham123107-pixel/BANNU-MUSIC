@@ -48,9 +48,8 @@ pub async fn artist_tracks(state: State<'_, AppState>, artist_id: String) -> Res
 
 #[tauri::command]
 pub async fn album_tracks(state: State<'_, AppState>, album_id: String) -> Result<(Album, Vec<Track>), String> {
-    state
-        .aggregator()
-        .album_tracks(&album_id)
+    let agg = state.agg();
+    agg.album_tracks(&album_id)
         .await
         .ok_or_else(|| format!("Album {album_id} could not be loaded"))
 }
