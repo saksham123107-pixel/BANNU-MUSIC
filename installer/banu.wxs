@@ -65,7 +65,7 @@
 
           <Directory Id="MediaFolder" Name="media">
             <Directory Id="DemoMediaFolder" Name="demo">
-              <Component Id="DemoAudio" Guid="*" Win64="yes" DiskId="2">
+              <Component Id="DemoAudio" Guid="*" Win64="yes">
                 <File Id="Demo01" Source="$(var.PayloadDir)\media\demo\demo01.wav" KeyPath="yes" />
                 <File Id="Demo02" Source="$(var.PayloadDir)\media\demo\demo02.wav" />
                 <File Id="Demo03" Source="$(var.PayloadDir)\media\demo\demo03.wav" />
