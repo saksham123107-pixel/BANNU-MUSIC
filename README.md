@@ -50,6 +50,15 @@ catalogues and preview sources.
 - No full-track downloads for licensed streaming services.
 - No account system, no telemetry, no analytics.
 
+## Screens
+
+Home, Explore, Global search, Trending, New releases, Artists (+ artist page),
+Albums (+ album page), Playlists (+ playlist page), Liked songs, Recently played,
+Music library, Local music, Downloads, Lyrics, Queue, Settings, About, plus a
+full-screen player and a genre/language feed. Desktop uses a sidebar and a
+persistent player bar; mobile uses bottom navigation, a mini player and a
+touch-sized layout.
+
 ## Development
 
 Requirements: Node 22+, Rust (stable), and the platform prerequisites from the
@@ -110,6 +119,14 @@ src-tauri/src/       Rust core
   lib.rs             app setup + Windows media controls
 .github/workflows/   CI and platform builds
 ```
+
+## Releases
+
+Download the latest installers and APKs from the
+[releases page](https://github.com/saksham123107-pixel/BANNU-MUSIC/releases):
+`BANNU.MUSIC_<version>_x64_en-US.msi`, `BANNU.MUSIC_<version>_x64-setup.exe`,
+`BANNU-MUSIC-portable.zip` (no installer) and `BANNU-MUSIC-universal.apk`
+(sideload on Android).
 
 ## Licensing notes
 
