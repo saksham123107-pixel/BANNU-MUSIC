@@ -156,3 +156,27 @@ fn selftest_passes_end_to_end() {
         .collect();
     assert!(failed.is_empty(), "failing selftest checks: {failed:?}");
 }
+
+/// The ABI guard that would have caught the "window flashes and disappears" bug.
+///
+/// `RegisterClassW` takes `WNDCLASSW` (72 bytes on x64). We were feeding it a
+/// `WNDCLASSEXW`-shaped struct (80 bytes: `cbSize` first, `hIconSm` last), so
+/// Windows read `lpfnWndProc` four bytes off — the class got a garbage window
+/// procedure and the process exited the instant it started. Struct layout is
+/// now asserted instead of assumed.
+#[cfg(windows)]
+#[test]
+fn win32_structs_have_the_layout_windows_expects() {
+    use std::mem::{align_of, size_of};
+    use crate::wnd::WndClassW;  // pub(crate): the ABI guard needs the real layout
+
+    assert_eq!(size_of::<WndClassW>(), 72, "WNDCLASSW must be 72 bytes on x64");
+    assert_eq!(align_of::<WndClassW>(), 8);
+    assert_eq!(
+        std::mem::offset_of!(WndClassW, wnd_proc),
+        8,
+        "lpfnWndProc is the second field — a cbSize first would shift it"
+    );
+    assert_eq!(std::mem::offset_of!(WndClassW, instance), 24);
+    assert_eq!(std::mem::offset_of!(WndClassW, class_name), 64);
+}

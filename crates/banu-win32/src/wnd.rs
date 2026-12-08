@@ -45,20 +45,25 @@ const VK_LEFT: usize = 0x25;
 const VK_RIGHT: usize = 0x27;
 const VK_OEM_2: usize = 0xBF; // '/'
 
+/// `WNDCLASSW` — the 72-byte struct `RegisterClassW` actually takes.
+///
+/// It is *not* `WNDCLASSEXW` (80 bytes: it has `cbSize` first and `hIconSm`
+/// last). Passing that layout here shifted every field by 4 bytes, so Windows
+/// read `lpfnWndProc` as the class-extra bytes and friends — the class was
+/// rejected or registered with a garbage procedure, and the app exited the
+/// moment it started. Field order must match wingdi/user32 exactly.
 #[repr(C)]
-struct WndClassExW {
-    size: u32,
-    style: u32,
-    wnd_proc: usize,
-    cls_extra: i32,
-    wnd_extra: i32,
-    instance: HINSTANCE,
-    icon: HICON,
-    cursor: HCURSOR,
-    background: HBRUSH,
-    menu_name: *const u16,
-    class_name: *const u16,
-    icon_small: HICON,
+pub(crate) struct WndClassW {
+    pub(crate) style: u32,
+    pub(crate) wnd_proc: usize,
+    pub(crate) cls_extra: i32,
+    pub(crate) wnd_extra: i32,
+    pub(crate) instance: HINSTANCE,
+    pub(crate) icon: HICON,
+    pub(crate) cursor: HCURSOR,
+    pub(crate) background: HBRUSH,
+    pub(crate) menu_name: *const u16,
+    pub(crate) class_name: *const u16,
 }
 
 #[repr(C)]
@@ -104,7 +109,7 @@ struct MINMAXINFO {
 
 #[link(name = "user32")]
 extern "system" {
-    fn RegisterClassW(class: *const WndClassExW) -> u16;
+    fn RegisterClassW(class: *const WndClassW) -> u16;
     fn CreateWindowExW(
         ex_style: u32,
         class_name: *const u16,
@@ -138,6 +143,7 @@ extern "system" {
     fn GetWindowLongPtrW(hwnd: HWND, index: i32) -> isize;
     fn SetProcessDPIAware() -> i32;
     fn SetWindowTextW(hwnd: HWND, text: *const u16) -> i32;
+    fn MessageBoxW(hwnd: HWND, text: *const u16, caption: *const u16, kind: u32) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -146,16 +152,45 @@ extern "system" {
 }
 
 const TIMER_ID: usize = 1;
+const MB_ICONERROR: u32 = 0x0000_0010;
+const MB_SETFOREGROUND: u32 = 0x0001_0000;
+
+/// Any panic inside a window procedure aborts the process by default, which on
+/// Windows looks exactly like "the app flashed open and closed". Keep it alive
+/// and tell the user, so a bug is diagnosable instead of invisible.
+fn keep_alive_on_panic() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        previous(info);
+        let text = format!(
+            "BANU MUSIC hit an internal error and kept running.\n\n{info}\n\n\
+             This is a bug — please report it with the text above."
+        );
+        fatal(&text);
+    }));
+}
+
+/// Show a message box. A double-clicked GUI app has no console, so this is the
+/// only way a start-up failure can reach the person who ran it.
+pub fn fatal(message: &str) {
+    let mut text: Vec<u16> = message.encode_utf16().collect();
+    text.push(0);
+    let mut caption: Vec<u16> = "BANU MUSIC".encode_utf16().collect();
+    caption.push(0);
+    unsafe {
+        MessageBoxW(0, text.as_ptr(), caption.as_ptr(), MB_ICONERROR | MB_SETFOREGROUND);
+    }
+}
 
 pub fn run(data_root: std::path::PathBuf) -> Result<(), u32> {
+    keep_alive_on_panic();
     unsafe {
         SetProcessDPIAware();
         let instance = GetModuleHandleW(std::ptr::null());
         let class_name: Vec<u16> = "BanuMusicWindow\0".encode_utf16().collect();
         let title: Vec<u16> = "BANU MUSIC\0".encode_utf16().collect();
 
-        let wc = WndClassExW {
-            size: std::mem::size_of::<WndClassExW>() as u32,
+        let wc = WndClassW {
             style: CS_HREDRAW | CS_VREDRAW,
             wnd_proc: wnd_proc as *const () as usize,
             cls_extra: 0,
@@ -166,7 +201,6 @@ pub fn run(data_root: std::path::PathBuf) -> Result<(), u32> {
             background: (COLOR_WINDOW + 1) as HBRUSH,
             menu_name: std::ptr::null(),
             class_name: class_name.as_ptr(),
-            icon_small: 0,
         };
         if RegisterClassW(&wc) == 0 {
             return Err(1);

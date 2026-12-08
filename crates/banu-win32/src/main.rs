@@ -68,7 +68,14 @@ fn main() {
     #[cfg(windows)]
     {
         if let Err(code) = wnd::run(root) {
-            eprintln!("BANU MUSIC could not start (Windows error {code}).");
+            // No console when it is double-clicked: say it in a window.
+            let msg = format!(
+                "BANU MUSIC could not open its window (Windows error {code}).\n\n\
+                 Error 1 = the window class was rejected, 2 = the window was not \
+                 created. Please report this code."
+            );
+            eprintln!("{msg}");
+            wnd::fatal(&msg);
             std::process::exit(1);
         }
     }
