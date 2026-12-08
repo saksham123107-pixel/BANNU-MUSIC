@@ -119,21 +119,18 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      # Keep the build log inside the workspace: the artifact can then be
-      # downloaded with any GitHub client, even when blob storage is blocked.
+      # Keep the build log inside the workspace, and resolve the compile
+      # classpath separately so an "everything is unresolved" failure can be
+      # diagnosed from the report alone.
       - name: Build debug APK
         run: |
           mkdir -p build-logs
-          # First thing in the log: proof of what actually landed on the Kotlin
-          # compile classpath, so a "everything is unresolved" failure is
-          # diagnosable from the report alone.
           {
-            echo "--- java ---";        java -version 2>&1 | head -3
-            echo "--- gradle ---";      gradle --version 2>&1 | grep -E "^Gradle|^Kotlin|^JVM"
-            echo "--- compile classpath ---"
-            gradle --no-daemon -q :app:dependencies --configuration debugCompileClasspath 2>&1 \
-              | grep -E "compose|media3|kotlinx|core-ktx|activity|lifecycle|FAILED" | head -40
+            echo "--- java ---";   java -version 2>&1 | head -2
+            echo "--- gradle ---"; gradle --version 2>&1 | grep -E "^Gradle|^JVM"
           } > build-logs/android.log 2>&1 || true
+          gradle --no-daemon -q :app:dependencies --configuration debugCompileClasspath \
+            > build-logs/classpath.log 2>&1 || true
           set -o pipefail
           gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee -a build-logs/android.log
           STATUS=${PIPESTATUS[0]}
@@ -142,19 +139,23 @@ jobs:
             exit "$STATUS"
           fi
 
-      # A short, always-posted digest: if the long report is rate-limited or
-      # truncated, the head of the log (versions + resolved classpath) still
-      # lands on the commit where any client can read it.
+      # A short, always-posted digest of the classpath + versions: if the long
+      # report is rate-limited or truncated, this still lands on the commit.
       - name: Post build digest
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          head -40 build-logs/android.log > build-logs/head.txt 2>/dev/null || true
           {
-            printf '**Android · assembleDebug digest**\n\n```\n'
-            head -c 6000 build-logs/head.txt
-            printf '\n```\n'
+            echo '**Android · build digest**'
+            echo
+            echo '```'
+            head -c 3000 build-logs/android.log 2>/dev/null
+            echo
+            echo '--- resolved debugCompileClasspath ---'
+            head -c 9000 build-logs/classpath.log 2>/dev/null
+            echo
+            echo '```'
           } > build-logs/digest.md
           gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
             -F body=@build-logs/digest.md || echo "digest post failed"
