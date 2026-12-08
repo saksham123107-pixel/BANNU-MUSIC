@@ -65,7 +65,10 @@
 
           <Directory Id="MediaFolder" Name="media">
             <Directory Id="DemoMediaFolder" Name="demo">
-              <Component Id="DemoAudio" Guid="*" Win64="yes">
+              <!-- Twelve files in one component: WiX cannot auto-generate a GUID for that
+                 (Guid="*" requires a single versioned keypath). A fixed, stable
+                 GUID is correct here — it must never change between versions. -->
+            <Component Id="DemoAudio" Guid="A7F3C2E1-9B4D-4E88-B0A1-6C2D5E9F4B73" Win64="yes">
                 <File Id="Demo01" Source="$(var.PayloadDir)\media\demo\demo01.wav" KeyPath="yes" />
                 <File Id="Demo02" Source="$(var.PayloadDir)\media\demo\demo02.wav" />
                 <File Id="Demo03" Source="$(var.PayloadDir)\media\demo\demo03.wav" />
