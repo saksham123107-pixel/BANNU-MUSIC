@@ -204,21 +204,26 @@ impl App {
     }
 
     fn genres_json(&self) -> String {
-        let g: Vec<String> = self
-            .catalog
-            .genres()
+        let genres = self.catalog.genres();
+        let g: Vec<String> = genres
             .iter()
-            .map(|(name, n)| format!(r#"{{"name":"{}","count":{},"cover":"/api/cover/genre-{}"}}"#, json_escape(*name), n, fnv1a(*name)))
+            .map(|(name, n)| {
+                format!(
+                    r#"{{"name":"{}","count":{},"cover":"/api/cover/genre-{}"}}"#,
+                    json_escape(name),
+                    n,
+                    fnv1a(name)
+                )
+            })
             .collect();
         format!("[{}]", g.join(","))
     }
 
     fn languages_json(&self) -> String {
-        let g: Vec<String> = self
-            .catalog
-            .languages()
+        let languages = self.catalog.languages();
+        let g: Vec<String> = languages
             .iter()
-            .map(|(name, n)| format!(r#"{{"name":"{}","count":{}}}"#, json_escape(*name), n))
+            .map(|(name, n)| format!(r#"{{"name":"{}","count":{}}}"#, json_escape(name), n))
             .collect();
         format!("[{}]", g.join(","))
     }
@@ -233,15 +238,16 @@ impl App {
     }
 
     fn home(&self, uid: Option<&str>) -> Response {
-        let mut rows: Vec<String> = Vec::new();
-        rows.push(self.row("Made for you", "made", uid, self.catalog.top_tracks(12)));
-        rows.push(self.row("Trending now", "trending", uid, self.mix(7, 12, uid)));
-        rows.push(self.row("Bollywood hits", "genre", uid, self.catalog.tracks_by_genre("Bollywood", 12)));
-        rows.push(self.row("Punjabi pop", "genre", uid, self.catalog.tracks_by_genre("Punjabi Pop", 12)));
-        rows.push(self.row("Lo-Fi study", "genre", uid, self.catalog.tracks_by_genre("Lo-Fi", 12)));
-        rows.push(self.row("EDM drops", "genre", uid, self.catalog.tracks_by_genre("EDM", 12)));
-        rows.push(self.row("Tamil melodies", "genre", uid, self.catalog.tracks_by_genre("Tamil Melody", 12)));
-        rows.push(self.row("Late night R&B", "genre", uid, self.catalog.tracks_by_genre("R&B", 12)));
+        let rows: Vec<String> = vec![
+            self.row("Made for you", "made", uid, self.catalog.top_tracks(12)),
+            self.row("Trending now", "trending", uid, self.mix(7, 12, uid)),
+            self.row("Bollywood hits", "genre", uid, self.catalog.tracks_by_genre("Bollywood", 12)),
+            self.row("Punjabi pop", "genre", uid, self.catalog.tracks_by_genre("Punjabi Pop", 12)),
+            self.row("Lo-Fi study", "genre", uid, self.catalog.tracks_by_genre("Lo-Fi", 12)),
+            self.row("EDM drops", "genre", uid, self.catalog.tracks_by_genre("EDM", 12)),
+            self.row("Tamil melodies", "genre", uid, self.catalog.tracks_by_genre("Tamil Melody", 12)),
+            self.row("Late night R&B", "genre", uid, self.catalog.tracks_by_genre("R&B", 12)),
+        ];
 
         let albums = self.catalog.albums.iter().take(16).fold(Vec::new(), |mut acc, a| {
             acc.push(a);
@@ -318,7 +324,7 @@ impl App {
         let body = format!(
             r#"{{"query":"{}","tracks":{},"albums":{},"artists":{},"top":{},"genre":{}}}"#,
             json_escape(&q),
-            self.tracks_json(tracks.iter().copied().collect(), uid),
+            self.tracks_json(tracks.to_vec(), uid),
             self.albums_json(albums),
             self.artists_json(artists),
             top_track.unwrap_or_else(|| "null".into()),
@@ -668,7 +674,7 @@ impl App {
         let Some(id) = j.get("playlistId").and_then(|v| v.str()) else {
             return Response::error(400, "playlistId required")
         };
-        let Some(p) = self.library.playlist(&id) else { return Response::error(404, "playlist not found") };
+        let Some(p) = self.library.playlist(id) else { return Response::error(404, "playlist not found") };
         if p.owner != uid {
             return Response::error(403, "not your playlist");
         }
@@ -679,15 +685,15 @@ impl App {
                 if self.catalog.track(track).is_none() {
                     return Response::error(404, "track not found");
                 }
-                self.library.add_to_playlist(&id, track);
+                self.library.add_to_playlist(id, track);
             }
             "remove" => {
                 let index = j.get("index").and_then(|v| v.u64()).map(|v| v as usize);
-                self.library.remove_from_playlist(&id, track, index);
+                self.library.remove_from_playlist(id, track, index);
             }
             _ => return Response::error(400, "unknown action"),
         }
-        self.get_playlist(&Request::get("/api/playlist", &[("id", &id)]), Some(uid))
+        self.get_playlist(&Request::get("/api/playlist", &[("id", id)]), Some(uid))
     }
 
     fn playlist_rename(&self, req: &Request, uid: Option<&str>) -> Response {
@@ -881,12 +887,10 @@ pub fn parse_catalog(raw: &str) -> (Vec<Track>, Vec<Album>, Vec<Artist>) {
 pub fn genre_demo() -> HashMap<String, String> {
     let raw = include_str!("../../../data/genre_demo.json");
     let mut map = HashMap::new();
-    if let Some(j) = banu_core::util::parse_json(raw) {
-        if let banu_core::util::Json::Obj(kv) = j {
-            for (k, v) in kv {
-                if let Some(s) = v.str() {
-                    map.insert(k, s.to_string());
-                }
+    if let Some(banu_core::util::Json::Obj(kv)) = banu_core::util::parse_json(raw) {
+        for (k, v) in kv {
+            if let Some(s) = v.str() {
+                map.insert(k, s.to_string());
             }
         }
     }
