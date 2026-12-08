@@ -1,0 +1,83 @@
+import { api } from "../lib/ipc";
+import { escapeHtml, h } from "../lib/dom";
+import { emptyState, errorState, loadingState, skeletonRows } from "../components/ui";
+import { TrackList } from "../components/tracklist";
+import { albumCard, pageHead } from "./helpers";
+import type { RouteContext } from "../router";
+
+export async function albumsView(ctx: RouteContext): Promise<HTMLElement> {
+  if (ctx.param) return albumDetail(ctx, ctx.param);
+
+  const root = h("div", {});
+  root.append(pageHead("Albums", "Albums", "Full-length records from the catalogues, newest and most relevant first."));
+  const body = h("div", {});
+  root.append(body);
+  body.append(skeletonRows(6));
+
+  try {
+    const seeds = await Promise.all([
+      api.search(`albums ${new Date().getFullYear()}`, 24),
+      api.search("bollywood albums", 24),
+      api.search("classic albums", 24),
+    ]);
+    const map = new Map<string, (typeof seeds)[0]["albums"][number]>();
+    for (const res of seeds) {
+      for (const a of res.albums) {
+        if (!map.has(a.title.toLowerCase())) map.set(a.title.toLowerCase(), a);
+      }
+    }
+    body.replaceChildren();
+    const albums = [...map.values()];
+    if (albums.length === 0) {
+      body.append(emptyState("No albums returned", "The providers returned no albums for the discovery queries."));
+      return root;
+    }
+    const grid = h("div", { class: "grid album-cards" });
+    for (const a of albums) grid.append(albumCard(a, (x) => ctx.navigate("album", x.id)));
+    body.append(grid);
+  } catch (err) {
+    body.replaceChildren(errorState("Could not load albums", (err as Error).message, () => void ctx.navigate("albums")));
+  }
+  return root;
+}
+
+async function albumDetail(ctx: RouteContext, albumId: string): Promise<HTMLElement> {
+  const root = h("div", {});
+  const body = h("div", {});
+  root.append(body);
+  body.append(loadingState("Loading album"));
+
+  try {
+    const [album, tracks] = await api.albumTracks(albumId);
+    body.replaceChildren();
+    const head = h("div", { class: "page-head", style: "display:flex;align-items:flex-end;gap:24px;flex-wrap:wrap" });
+    const art = h("div", {
+      style:
+        "width:180px;height:180px;border-radius:18px;flex-shrink:0;overflow:hidden;box-shadow:0 40px 70px -34px #000;background:linear-gradient(135deg,#4c1d95,#be185d)",
+    });
+    if (album.artwork) {
+      const img = document.createElement("img");
+      img.src = album.artwork;
+      img.alt = `${album.title} artwork`;
+      img.style.cssText = "width:100%;height:100%;object-fit:cover";
+      art.append(img);
+    }
+    const info = h("div", {});
+    info.innerHTML = `<div class="eyebrow">Album</div>
+      <h1 style="margin:6px 0 8px">${escapeHtml(album.title)}</h1>
+      <p style="margin:0">${escapeHtml(album.artist)}${album.year ? ` · ${album.year}` : ""} · ${tracks.length} tracks</p>`;
+    head.append(art, info);
+    body.append(head);
+
+    if (tracks.length === 0) {
+      body.append(emptyState("No tracks in this album", "The provider has metadata but no playable tracks."));
+      return root;
+    }
+    body.append(new TrackList(tracks, { context: tracks }).el);
+  } catch (err) {
+    body.replaceChildren(
+      errorState("Could not load this album", (err as Error).message, () => void ctx.navigate("albums")),
+    );
+  }
+  return root;
+}

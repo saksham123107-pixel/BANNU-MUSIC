@@ -1,160 +1,117 @@
-# BANU MUSIC
+# BANNU MUSIC
 
-**Every genre. Every mood. Almost no latency.**
-A music app for **Windows and Android**. The PC version is a **real desktop
-application** — its own window, its own renderer, its own audio. It never opens
-a browser.
+A premium cross-platform music player for **Windows** and **Android**, built from one
+shared codebase: a **Rust** core, a **Tauri 2** shell, and a **TypeScript + HTML/CSS**
+interface rendered in the app's own window.
 
-```
-BANU MUSIC  ·  Windows app + Android app
-  catalog   303 tracks · 64 albums · 48 artists · 12 genres · 8 languages
-  Windows   one .exe (banu.exe) · 0 crates.io dependencies · catalog inside it
-  tap → sound   ~90 ms (one 22.05 kHz buffer) · UI tick 30 ms · CPU near idle
-```
+There is no browser tab, no local web server and no fake data. Every list on screen
+came from a real provider or from your own files.
 
----
+## What it actually plays
 
-## The Windows app
+Honesty is the design constraint, so the source of every track is visible in the UI.
 
-`crates/banu-win32` builds `banu.exe`: a **native Win32 program**.
+| Provider | Catalogue | Playback | Notes |
+| --- | --- | --- | --- |
+| **Audius** | Independent artists on the Open Audio Protocol | **Full songs** | No DRM; supports seeking (HTTP Range). Optional free API key raises the rate limit. |
+| **Deezer** | 90M+ tracks (largest open catalogue) | **30-second previews** | Used for search, artwork, charts. Full tracks require a Deezer licence. |
+| **iTunes Search** | Apple's catalogue, strong Indian-regional coverage | **30-second previews** | Metadata + artwork up to 600×600. |
+| **Local files** | Your disk (MP3, FLAC, M4A, WAV, OGG, Opus, AIFF…) | **Full songs**, offline | Tags and embedded cover art are read from the files. |
 
-| | |
-|---|---|
-| Window | `CreateWindowExW` + our own `WndProc` — a normal Windows app window |
-| UI | drawn by us with **GDI** (double-buffered back buffer, rounded cards, gradients, clipped text) — no HTML, no CSS, no webview |
-| Audio | **WinMM** (`waveOut*`), 22.05 kHz mono 16-bit, 3 small queued buffers |
-| Data | catalog + search index **compiled into the .exe** (`include_str!`), likes saved to `library.json` next to it |
-| Network | none. No localhost server, no port 8080, nothing to open in a browser |
+A track row is labelled **Full**, **30s**, or **Local**. Tracks no provider can stream
+are shown but never given a working play button — the reason is available on hover.
 
-```powershell
-cargo build --release -p banu-win32      # → target\release\banu.exe
-.\target\release\banu.exe                # double-click it too — that's the app
-```
+Nothing here bypasses DRM or a subscription. Full-length streaming comes from Audius,
+where artists publish their own audio; the preview providers are used strictly as
+catalogues and preview sources.
 
-Keep `banu.exe` beside the `media\` and `data\` folders (the release zip already
-does). Keyboard: `Space` play/pause, `←`/`→` previous/next, `/` search,
-`Esc` clear.
+## What works
 
-CI has no display, so the app also proves itself headlessly:
+- **Merged search** across all providers, de-duplicated by title + primary artist; a
+  preview and a full version of the same song collapse into one row that plays the full
+  version.
+- **Real playback**: play/pause, next/previous, seek, volume/mute, shuffle, repeat
+  one/all, queue management, pre-buffered next track, resume last session, buffering
+  indicator, stream-error recovery, background playback.
+- **Windows system integration**: hardware media keys and the "now playing" panel via
+  the Windows System Media Transport Controls, driven from Rust.
+- **Android**: back navigation, touch-sized controls, bottom navigation, mini player,
+  full-screen player, background audio through the WebView media session.
+- **Local library**: folder scanning with tag/metadata extraction, FTS5 search over your
+  files, embedded artwork extraction, local playlists.
+- **Persistence**: SQLite for the library, likes, playlists, play history and settings.
+- **Offline**: 30-second previews can be downloaded and played with no connection.
+  Full streams stay online — and the app says so instead of offering a broken button.
 
-```powershell
-.\target\release\banu.exe --selftest
-# PASS catalog tracks             303 tracks
-# PASS home paints                412 draw calls, 57 labels
-# PASS hit-testing a card         (312, 468) → true
-# ...
-# SELFTEST OK
-```
+## What is deliberately not there
 
-`--selftest` builds the catalog, paints every screen through the same layout
-code the window uses, clicks real controls by their hit rectangles, decodes the
-shipped WAVs and walks the queue. Any panic, blank frame or dead click fails
-the build.
+- No lyrics for streamed tracks: a licensed lyrics provider is not integrated, so the
+  Lyrics screen shows embedded lyrics for local files and an honest note otherwise.
+- No full-track downloads for licensed streaming services.
+- No account system, no telemetry, no analytics.
 
-### What you can do in it
+## Development
 
-| | |
-|---|---|
-| **Browse** | Home with "Made for you" / "Trending" shelves + 12 genre rows, album and artist cards |
-| **Search** | type anywhere → ranked results over title, artist, album, genre, language |
-| **Player** | queue, next/prev, play/pause, seek bar, volume, shuffle all, now-playing bar with live position |
-| **Library** | liked songs, your queue, persisted between runs |
-| **Artwork** | covers generated in-process (a hue per id) — no image files to ship |
-
-## The Android app
-
-`android/` is a native Kotlin app (Compose + Media3): background playback,
-lock-screen and Bluetooth controls, the same visual language as the PC app.
+Requirements: Node 22+, Rust (stable), and the platform prerequisites from the
+[Tauri guide](https://tauri.app/start/prerequisites/). Android needs the NDK.
 
 ```bash
-cd android && ./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+npm install
+npm run dev            # Vite dev server on :1420
+npm run tauri dev      # Tauri window with hot reload
+npm run typecheck      # tsc --noEmit
+npm run build          # typecheck + production bundle into dist/
+
+cd src-tauri
+cargo test             # provider mapping, de-duplication, DB, cache rules
 ```
 
-The APK is built by CI on every push (**Actions → CI → Android phone · APK**).
-It is offline too: the catalogue and the demo audio ship inside the APK, and
-likes, playlists and the queue are stored on the device — no account, no server.
+Provider requests all happen in Rust, so the webview keeps a closed CSP and no API key
+ever reaches the frontend. An Audius key can be pasted into **Settings → Providers** and
+is stored in your local database.
 
-## Shared engine
+## Builds
 
-Both apps are different languages on purpose — but the catalogue, search
-ranking, library and queue rules live in one zero-dependency Rust crate, so
-behaviour cannot drift.
+`.github/workflows/build.yml` produces:
 
-```
-crates/banu-core/   engine: catalog, inverted-index search, queue, library,
-                    JSON, SHA-256                          (no external crates)
-crates/banu-app/    the in-process API surface (routing + JSON rendering);
-                    used by tests and reusable by any future embedder
-crates/banu-win32/  the Windows app (Win32 + GDI + WinMM), plus --selftest
-android/            Kotlin + Compose + Media3 phone app (real Gradle project)
-scripts/            gen_catalog.py · gen_audio.py · ci-run.sh · report-ci.sh
-data/catalog.json   the catalog (single source of truth)
-media/demo/*.wav    generated instrumental loops the app plays
-docs/               architecture.md · catalog.md · android.md
-```
+- **Windows x64** — MSI and NSIS installers plus a portable zip.
+- **Android** — release APKs for arm64 and armv7 (universal APK optional).
 
-## Latency, measured not promised
+Artifacts are attached to the run; tagged pushes (`v1.0.0`) publish a GitHub Release.
+`.github/workflows/ci.yml` runs formatting, tests and typechecking on every push.
 
-There is no network in the loop at all on the PC: the catalog is parsed once at
-start-up, search is an in-memory inverted index, and a click goes straight from
-our hit-test to `waveOutWrite`.
+### Release signing
 
-* **UI → sound**: one 4096-sample buffer at 22.05 kHz ≈ 90 ms, CPU near idle.
-* **Paint**: full frame redrawn into a memory bitmap and blitted once — no
-  flicker, no compositor.
-* **Search**: `HashMap<token, Vec<track>>` with prefix expansion; a keystroke
-  touches a few posting lists, not 303 tracks.
+Never commit keys. Add these repository secrets (`Settings → Secrets and variables →
+Actions`):
 
-The engine calls behind those screens are plain function calls (no HTTP), and
-they stay that fast:
+| Secret | Purpose |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 release.keystore` of your Android signing key |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_ALIAS` | Key alias inside the keystore |
+| `ANDROID_KEY_PASSWORD` | Key password |
+
+Without them the APK is built unsigned (installable after allowing unknown sources).
+Windows installers are unsigned; sign them with `signtool` and your own certificate if
+you distribute publicly.
+
+## Layout
 
 ```
-home()                 p50 1.44 ms   p95 2.37 ms
-search("neon")         p50 0.67 ms   p95 1.02 ms
-album("al001")         p50 0.35 ms   p95 0.53 ms
+src/                 TypeScript UI — 19+ screens, player engine, IPC bridge
+src-tauri/src/       Rust core
+  providers/         Audius, Deezer, iTunes, local-file adapters
+  aggregator.rs      concurrent search, de-duplication, ranking, caching
+  db.rs              SQLite: library, likes, playlists, history, settings
+  cache.rs           offline previews (and why full streams are not cached)
+  commands.rs        the IPC surface
+  lib.rs             app setup + Windows media controls
+.github/workflows/   CI and platform builds
 ```
 
-## Tests
+## Licensing notes
 
-```bash
-cargo test --workspace                  # engine + app-layer + desktop app logic
-cargo test -p banu-win32                # paints frames, clicks cards, decodes WAVs
-cargo run -p banu-win32 -- --selftest   # the same walk-through CI runs
-```
-
-CI (`.github/workflows/ci.yml`):
-
-* **Windows PC · native app** — `cargo test --workspace`, release build,
-  asserts `banu.exe` exists, then runs `banu.exe --selftest` and requires
-  `SELFTEST OK`.
-* **Android phone · APK** — debug APK with JDK 17 + Android SDK 35.
-* **Engine** — `cargo test -p banu-core -p banu-app` on Linux (fast feedback).
-
-Every failing CI step also posts its own log back onto the commit
-(`scripts/ci-run.sh` → `scripts/report-ci.sh`), so a red build is readable
-without downloading anything. `.github/workflows/release.yml` publishes
-`BANU-MUSIC-windows.zip` (banu.exe + media + data + docs) and the APK on `v*`
-tags.
-
-## About the catalogue
-
-This repo ships a **generated** demo catalogue (fictional artists, original
-generated audio loops) — it is published, not pirated. Spotify's catalogue is
-DRM-licensed and cannot legally be bundled; `docs/catalog.md` shows how to point
-BANU at files you own, Jamendo/FMA (Creative Commons) or a commercial DSP deal,
-plus the one-command import of a user's own Spotify *liked songs*.
-
-## Roadmap
-
-- [ ] Opus (`.ogg`) decoding so smaller files stream from a licensed source
-- [ ] Gapless playback with a preloaded next track
-- [ ] Lyrics (`.lrc`) with time-synced scrolling
-- [ ] Phone ⇄ PC sync of likes and the queue (the engine's `Request`/`Response`
-      types are already transport-neutral)
-- [ ] Android Auto browse trees
-
-## License
-
-MIT for the code. The demo catalog and audio are generated and covered by the
-same license.
+Provider metadata and previews are used under the terms of the public Deezer and iTunes
+APIs; Audius streams are published by the artists themselves. BANNU MUSIC does not
+host, mirror or redistribute audio.

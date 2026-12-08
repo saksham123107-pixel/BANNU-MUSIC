@@ -1,27 +1,22 @@
-# ── Rust ──
-/target
+# Build output
 /dist
+/node_modules
+/src-tauri/target
+/src-tauri/gen
+/src-tauri/gen/android
+/src-tauri/gen/apple
 
-# ── Android / Gradle ──
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/.idea/
-android/gradle/wrapper/gradle-wrapper.jar
-*.apk
-*.aab
-*.iml
+# Never commit keys, keystores or signing material
+*.keystore
+*.jks
+keystore.properties
+.env
+.env.*
+!/.env.example
 
-
-# ── runtime state (users, likes, playlists) ──
-data/library.json
-data/library.json.tmp
-
-# ── os noise ──
+# Logs and OS noise
+*.log
 .DS_Store
 Thumbs.db
-*.log
-
-# ── CI build logs (uploaded as artifacts) ──
-android/build-logs/
+out/
+portable/

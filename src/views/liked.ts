@@ -1,0 +1,40 @@
+import { api } from "../lib/ipc";
+import { h } from "../lib/dom";
+import { emptyState, errorState, loadingState } from "../components/ui";
+import { TrackList } from "../components/tracklist";
+import { pageHead } from "./helpers";
+import { player } from "../core/player";
+import { icon } from "../lib/icons";
+import type { RouteContext } from "../router";
+
+export async function likedView(ctx: RouteContext): Promise<HTMLElement> {
+  const root = h("div", {});
+  root.append(pageHead("Your music", "Liked songs", "Everything you have hearted, across every provider."));
+  const body = h("div", {});
+  root.append(body);
+  body.append(loadingState("Loading likes"));
+
+  try {
+    const tracks = await api.likedTracks();
+    body.replaceChildren();
+    if (tracks.length === 0) {
+      body.append(emptyState("No liked songs yet", "Tap the heart on any track and it lands here."));
+      return root;
+    }
+    const bar = h("div", { class: "row", style: "margin-bottom:16px;gap:10px;flex-wrap:wrap" });
+    const playAll = h("button", { class: "btn primary" });
+    playAll.innerHTML = `${icon("play", 16)}<span>Play all (${tracks.length})</span>`;
+    playAll.addEventListener("click", () => void player.playQueue(tracks));
+    const shuffle = h("button", { class: "btn" });
+    shuffle.innerHTML = `${icon("shuffle", 16)}<span>Shuffle</span>`;
+    shuffle.addEventListener("click", () => {
+      // Shuffle the queue copy, not the underlying list.
+      void player.playQueue(tracks, 0, { shuffle: true });
+    });
+    bar.append(playAll, shuffle);
+    body.append(bar, new TrackList(tracks, { context: tracks }).el);
+  } catch (err) {
+    body.replaceChildren(errorState("Could not load liked songs", (err as Error).message, () => void ctx.navigate("liked")));
+  }
+  return root;
+}

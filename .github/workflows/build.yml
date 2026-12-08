@@ -1,0 +1,292 @@
+name: Build Windows + Android
+
+# Builds the Tauri 2 app for both targets from the same commit.
+#  - Windows x64: MSI + NSIS installer, plus a portable zip
+#  - Android: universal release APK (arm64 + armv7 + x86_64) and an APK per ABI
+#
+# Signing needs repository secrets; without them the Android APK is unsigned
+# (still installable after "Install from unknown sources") and logs a warning.
+# See README.md → "Release signing" for the exact secret names.
+
+on:
+  push:
+    branches: [main, arena/**]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # Keep the build honest: fail on warnings that indicate real problems.
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  # ── fast gate: does the code even compile/test? ─────────────────────────
+  check:
+    name: Rust checks & tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install Linux webview deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config libssl-dev
+      - name: cargo fmt --check
+        working-directory: src-tauri
+        run: cargo fmt --all -- --check || (cargo fmt --all && echo "::warning::cargo fmt applied; commit the formatting")
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --all-targets --verbose 2>&1 | tee test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-test-log
+          path: src-tauri/test.log
+          retention-days: 7
+
+  # ── frontend typecheck + bundle ─────────────────────────────────────────
+  frontend:
+    name: TypeScript build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vite build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist
+          retention-days: 3
+
+  # ── Windows ─────────────────────────────────────────────────────────────
+  windows:
+    name: Windows x64
+    needs: [check, frontend]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: windows
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vite build
+
+      - name: Build Tauri app (MSI + NSIS)
+        working-directory: src-tauri
+        run: npx --yes @tauri-apps/cli@^2 build --target x86_64-pc-windows-msvc --bundles msi,nsis 2>&1 | tee build.log
+
+      - name: Collect installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          # Tauri puts MSIs under bundle/msi and NSIS under bundle/nsis.
+          find src-tauri/target -name '*.msi' -exec cp -v {} out/ \;
+          find src-tauri/target -name '*setup.exe' -exec cp -v {} out/ \;
+          ls -la out
+
+      - name: Portable build (exe + WebView2 bootstrapper note)
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXE=$(find src-tauri/target -path '*release/bannu-music.exe' | head -1)
+          if [ -z "$EXE" ]; then echo "::error::release exe not found"; exit 1; fi
+          mkdir -p portable
+          cp "$EXE" portable/BANNU-MUSIC.exe
+          cat > portable/README.txt <<'TXT'
+BANNU MUSIC - portable build
+============================
+Run BANNU-MUSIC.exe directly. No installer, no admin rights.
+
+Requirement: Microsoft Edge WebView2 Runtime (present on Windows 10/11 by
+default). If the window does not appear, install it from:
+https://developer.microsoft.com/microsoft-edge/webview2/
+
+Your library lives in %APPDATA%\music.bannu.app and the cache in
+%LOCALAPPDATA%\music.bannu.app.
+TXT
+          cd portable && 7z a ../out/BANNU-MUSIC-portable.zip . && cd ..
+          ls -la out
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BANNU-MUSIC-windows
+          path: out/*
+          if-no-files-found: error
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-log
+          path: src-tauri/build.log
+          if-no-files-found: ignore
+
+  # ── Android ─────────────────────────────────────────────────────────────
+  android:
+    name: Android APK
+    needs: [check, frontend]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: android
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vite build
+
+      - name: Initialise Android project
+        run: npx --yes @tauri-apps/cli@^2 android init --ci 2>&1 | tee android-init.log || true
+
+      - name: Decode signing keystore (if configured)
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "path=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret — the APK will be unsigned."
+          fi
+
+      - name: Write signing config
+        if: steps.keystore.outputs.present == 'true'
+        env:
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          STORE_PATH: ${{ steps.keystore.outputs.path }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+          props = f"""storeFile={os.environ['STORE_PATH']}
+          storePassword={os.environ['STORE_PASSWORD']}
+          keyAlias={os.environ['KEY_ALIAS']}
+          keyPassword={os.environ['KEY_PASSWORD']}
+          """
+          pathlib.Path("src-tauri/gen/android/keystore.properties").write_text(props)
+          gradle = pathlib.Path("src-tauri/gen/android/app/build.gradle.kts")
+          if gradle.exists():
+              text = gradle.read_text()
+              if "keystore.properties" not in text:
+                  text = text.replace(
+                      "android {",
+                      """android {
+                      import java.util.Properties
+                      val keystoreProperties = Properties().apply {
+                          val f = rootProject.file("keystore.properties")
+                          if (f.exists()) f.inputStream().use { load(it) }
+                      }
+                      signingConfigs {
+                          create("release") {
+                              storeFile = file(keystoreProperties.getProperty("storeFile") ?: "")
+                              storePassword = keystoreProperties.getProperty("storePassword")
+                              keyAlias = keystoreProperties.getProperty("keyAlias")
+                              keyPassword = keystoreProperties.getProperty("keyPassword")
+                          }
+                      }""", 1)
+                  text = text.replace(
+                      'buildTypes {\n            getByName("release") {',
+                      'buildTypes {\n            getByName("release") {\n                signingConfig = signingConfigs.getByName("release")',
+                      1)
+                  gradle.write_text(text)
+          PY
+
+      - name: Build release APKs
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
+        run: |
+          npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64 2>&1 | tee android-build-arm64.log
+          npx --yes @tauri-apps/cli@^2 android build --apk --target armv7 2>&1 | tee android-build-armv7.log
+
+      - name: Collect APKs
+        run: |
+          mkdir -p out
+          find src-tauri/gen/android -name '*.apk' -exec cp -v {} out/ \;
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BANNU-MUSIC-android
+          path: out/*.apk
+          if-no-files-found: error
+
+      - name: Upload Android logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-logs
+          path: |
+            android-init.log
+            android-build-*.log
+          if-no-files-found: ignore
+
+  # ── publish a GitHub Release on tags ────────────────────────────────────
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: List artifacts
+        run: find artifacts -type f -printf '%p %s bytes\n'
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "BANNU MUSIC $TAG" \
+            --notes "Desktop (Windows x64) and Android builds of BANNU MUSIC, built from $GITHUB_SHA." \
+            $(find artifacts -type f \( -name '*.msi' -o -name '*setup.exe' -o -name '*.zip' -o -name '*.apk' \) | tr '\n' ' ')

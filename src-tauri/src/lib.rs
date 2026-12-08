@@ -1,0 +1,116 @@
+//! BANNU MUSIC — Rust core entry point.
+//!
+//! Responsibilities that live here rather than in the webview:
+//!   * selecting the data/cache directories and opening SQLite;
+//!   * constructing the provider set and the aggregator;
+//!   * registering the IPC commands.
+//!
+//! System media integration (hardware media keys, the Windows "now playing"
+//! flyout, Android lock-screen controls) is provided by the WebView's platform
+//! media session, which `src/core/player.ts` drives through the Media Session
+//! API. That is the same integration other web-technology desktop players use,
+//! and it behaves identically on Windows and Android without any FFI.
+
+pub mod aggregator;
+pub mod cache;
+pub mod commands;
+pub mod db;
+pub mod models;
+pub mod providers;
+pub mod state;
+
+use state::AppState;
+use std::sync::Arc;
+use tauri::Manager;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "bannu_music_lib=info,tauri=warn".into()),
+        )
+        .init();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("."));
+            let cache_dir = app
+                .path()
+                .app_cache_dir()
+                .unwrap_or_else(|_| data_dir.join("cache"));
+            let _ = std::fs::create_dir_all(&data_dir);
+            let _ = std::fs::create_dir_all(&cache_dir);
+
+            let db = Arc::new(
+                db::Db::open(&data_dir.join("bannu-music.db"))
+                    .map_err(|e| format!("could not open the library database: {e}"))?,
+            );
+
+            // Re-grant asset protocol access to folders added in previous runs,
+            // so local playback works immediately after a restart.
+            for folder in db.folders() {
+                let _ = app.asset_protocol_scope().allow_directory(&folder, true);
+            }
+
+            let state = AppState {
+                db,
+                aggregator: std::sync::RwLock::new(aggregator::Aggregator::new(Vec::new())),
+                cache_dir: cache_dir.clone(),
+                data_dir,
+            };
+            // Hand the state to Tauri first, then build providers from settings
+            // via the managed handle (avoids using a moved value).
+            app.manage(state);
+            app.state::<AppState>().rebuild_providers();
+
+            tracing::info!("BANNU MUSIC core ready (cache: {})", cache_dir.display());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::search,
+            commands::trending,
+            commands::by_genre,
+            commands::artist_tracks,
+            commands::album_tracks,
+            commands::home,
+            commands::explore,
+            commands::resolve_track,
+            commands::liked_tracks,
+            commands::set_like,
+            commands::recently_played,
+            commands::record_play,
+            commands::playlists,
+            commands::create_playlist,
+            commands::rename_playlist,
+            commands::delete_playlist,
+            commands::playlist_tracks,
+            commands::add_to_playlist,
+            commands::remove_from_playlist,
+            commands::scan_folder,
+            commands::local_folders,
+            commands::remove_local_folder,
+            commands::local_tracks,
+            commands::local_artwork,
+            commands::supported_audio_extensions,
+            commands::providers,
+            commands::provider_health,
+            commands::get_setting,
+            commands::set_setting,
+            commands::app_info,
+            commands::clear_history,
+            commands::download_track,
+            commands::downloads,
+            commands::remove_download,
+            commands::clear_downloads,
+            commands::cached_track_url,
+            commands::lyrics,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running BANNU MUSIC");
+}

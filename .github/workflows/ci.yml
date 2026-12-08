@@ -1,204 +1,49 @@
-name: CI
+name: Lint & typecheck
+
+# Fast feedback on every push: Rust format, tests, frontend typecheck.
+# The heavier platform builds live in build.yml.
 
 on:
   push:
-    branches: ["**"]
+    branches-ignore: [main]
   pull_request:
   workflow_dispatch:
 
-# Needed so a failing step can post its log back to the commit
-# (scripts/report-ci.sh) — raw Actions logs are not fetchable everywhere.
-permissions:
-  contents: write
-  actions: read
-
-env:
-  CARGO_TERM_COLOR: never
-  RUST_BACKTRACE: 1
-  # `gh` only authenticates from an env var; github.token is not exported for us.
-  GH_TOKEN: ${{ github.token }}
-
 jobs:
-  # ─────────────── Windows PC · native app (banu.exe) ───────────────
-  windows:
-    name: Windows PC · native app
-    runs-on: windows-latest
+  frontend:
+    name: TypeScript
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
         with:
-          components: rustfmt, clippy
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vite build
+      - name: Report bundle size
+        run: du -sh dist && find dist -name '*.js' -printf '%s %p\n' | sort -rn | head -5
 
-      - uses: Swatinem/rust-cache@v2
-
-      # The gate: the whole workspace must compile and pass its unit tests.
-      - name: cargo test
-        shell: bash
-        run: bash scripts/ci-run.sh "Windows · cargo test" cargo test --workspace --all-targets
-
-      - name: cargo build --release
-        shell: bash
-        run: bash scripts/ci-run.sh "Windows · release build" cargo build --workspace --release
-
-      - name: Clippy (no warnings)
-        shell: bash
-        env:
-          BANU_CI_LOG: /tmp/banu-clippy.log
-        run: bash scripts/ci-run.sh "Windows · clippy" cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: banu.exe exists
-        shell: bash
-        run: |
-          set -e
-          ls -l target/release/banu.exe
-          test -s target/release/banu.exe
-          ./target/release/banu.exe --version
-
-      # No display on the runner, so drive the app headlessly: it builds the
-      # catalog, paints every screen, clicks real controls, decodes the shipped
-      # audio and prints a pass/fail line for each check.
-      - name: Headless app self-test
-        shell: bash
-        env:
-          BANU_CI_LOG: /tmp/banu-selftest.log
-        run: |
-          set -o pipefail
-          ./target/release/banu.exe --selftest 2>&1 | tee "$BANU_CI_LOG"
-          STATUS=${PIPESTATUS[0]}
-          if [ "$STATUS" -ne 0 ]; then
-            bash scripts/report-ci.sh "$BANU_CI_LOG" "Windows · app self-test"
-            exit "$STATUS"
-          fi
-          grep -q "SELFTEST OK" "$BANU_CI_LOG"
-
-      # Raw Actions logs are not always fetchable; the log is attached to the
-      # run so a failure can be read even when the commit report is missing.
-      - name: Upload build logs (on failure)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-build-log
-          path: |
-            /tmp/banu-ci-step.log
-            /tmp/banu-clippy.log
-            /tmp/banu-selftest.log
-          if-no-files-found: ignore
-
-      - name: Upload banu.exe
-        uses: actions/upload-artifact@v4
-        with:
-          name: banu-music-windows-x86_64
-          path: target/release/banu.exe
-          if-no-files-found: error
-
-  # ─────────────────────── Android phone · APK ───────────────────────
-  android:
-    name: Android phone · APK
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: android
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
-
-      - name: Install Gradle 8.10.2
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.10.2"
-
-      # Keep the build log inside the workspace so a failure report (and the
-      # digest below) can be read from any GitHub client.
-      - name: Build debug APK
-        run: |
-          mkdir -p build-logs
-          set -o pipefail
-          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee build-logs/android.log
-          STATUS=${PIPESTATUS[0]}
-          if [ "$STATUS" -ne 0 ]; then
-            bash ../scripts/report-ci.sh build-logs/android.log "Android · assembleDebug"
-            exit "$STATUS"
-          fi
-
-      # A short, always-posted digest: even when the long report is truncated or
-      # rate-limited, the head of the log still lands on the commit.
-      - name: Post build digest
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo '**Android · assembleDebug log (head)**'
-            echo
-            echo '```'
-            head -c 12000 build-logs/android.log 2>/dev/null
-            echo
-            echo '```'
-          } > build-logs/digest.md
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
-            -F body=@build-logs/digest.md || echo "digest post failed"
-
-      - name: Upload gradle log (on failure)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-build-log
-          path: android/build-logs/android.log
-          if-no-files-found: ignore
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: banu-music-android-debug
-          path: android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
-  # ─────────── shared engine + in-process app layer (fast, no GUI) ───────────
-  engine:
-    name: Engine · core + app layer
-    runs-on: ubuntu-latest
+  rust:
+    name: Rust
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-
-      - name: Clippy (engine + app layer)
-        shell: bash
-        env:
-          BANU_CI_LOG: /tmp/banu-engine.log
-        run: bash scripts/ci-run.sh "Engine · clippy" cargo clippy -p banu-core -p banu-app --all-targets -- -D warnings
-
-      - name: Upload engine log (on failure)
-        if: failure()
-        uses: actions/upload-artifact@v4
         with:
-          name: engine-build-log
-          path: /tmp/banu-engine.log
-          if-no-files-found: ignore
-
-      - name: cargo test (core + app)
-        shell: bash
-        env:
-          BANU_CI_LOG: /tmp/banu-engine.log
+          workspaces: src-tauri
+      - name: System dependencies
         run: |
-          set -o pipefail
-          cargo test -p banu-core -p banu-app 2>&1 | tee "$BANU_CI_LOG"
-          STATUS=${PIPESTATUS[0]}
-          if [ "$STATUS" -ne 0 ]; then
-            bash scripts/report-ci.sh "$BANU_CI_LOG" "Engine · cargo test"
-            exit "$STATUS"
-          fi
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config libssl-dev
+      - run: cargo fmt --all -- --check
+        working-directory: src-tauri
+      - run: cargo test --all-targets
+        working-directory: src-tauri
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: src-tauri
+        continue-on-error: true

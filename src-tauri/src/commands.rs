@@ -1,0 +1,606 @@
+//! The Tauri IPC surface — the only door between the webview and the engine.
+//!
+//! Every command returns `Result<T, String>`: the frontend shows `error.message`
+//! verbatim, so failures stay honest instead of becoming empty lists.
+
+use crate::models::{Album, Playlist, ProviderStatus, SearchResults, Shelf, Track};
+use crate::providers::local::{Local, AUDIO_EXTS};
+use crate::state::AppState;
+use serde::Serialize;
+use std::path::PathBuf;
+use tauri::State;
+
+// ────────────────────────────── search / browse ──────────────────────────
+
+#[tauri::command]
+pub async fn search(state: State<'_, AppState>, query: String, limit: Option<usize>) -> Result<SearchResults, String> {
+    let q = query.trim().to_string();
+    if q.is_empty() {
+        return Ok(SearchResults {
+            query: q,
+            tracks: Vec::new(),
+            artists: Vec::new(),
+            albums: Vec::new(),
+            playlists: Vec::new(),
+            providers_ok: Vec::new(),
+            providers_failed: Vec::new(),
+            took_ms: 0,
+        });
+    }
+    // The aggregator holds no lock across await points.
+    Ok(state.agg().search(&q, limit.unwrap_or(50)).await)
+}
+
+#[tauri::command]
+pub async fn trending(state: State<'_, AppState>, limit: Option<usize>) -> Result<Vec<Track>, String> {
+    Ok(state.agg().trending(limit.unwrap_or(40)).await)
+}
+
+#[tauri::command]
+pub async fn by_genre(state: State<'_, AppState>, genre: String, limit: Option<usize>) -> Result<Vec<Track>, String> {
+    Ok(state.agg().by_genre(&genre, limit.unwrap_or(30)).await)
+}
+
+#[tauri::command]
+pub async fn artist_tracks(state: State<'_, AppState>, artist_id: String) -> Result<Vec<Track>, String> {
+    Ok(state.agg().artist_tracks(&artist_id).await)
+}
+
+#[tauri::command]
+pub async fn album_tracks(state: State<'_, AppState>, album_id: String) -> Result<(Album, Vec<Track>), String> {
+    state
+        .aggregator()
+        .album_tracks(&album_id)
+        .await
+        .ok_or_else(|| format!("Album {album_id} could not be loaded"))
+}
+
+/// Home screen: one call, several shelves, all from real provider data plus the
+/// user's own history. Sections that would be empty are omitted, never faked.
+#[tauri::command]
+pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
+    let mut shelves = Vec::new();
+
+    let recent = state.db.recently_played(20);
+    if !recent.is_empty() {
+        shelves.push(Shelf {
+            title: "Jump back in".into(),
+            subtitle: Some("Recently played".into()),
+            tracks: recent,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
+
+    let liked = state.db.likes(20);
+    if !liked.is_empty() {
+        shelves.push(Shelf {
+            title: "Liked songs".into(),
+            subtitle: Some(format!("{} tracks", liked.len())),
+            tracks: liked,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
+
+    let local = state.db.local_tracks(20);
+    if !local.is_empty() {
+        shelves.push(Shelf {
+            title: "On this device".into(),
+            subtitle: Some(format!("{} files", state.db.local_count())),
+            tracks: local,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
+
+    let trending = state.agg().trending(20).await;
+    if !trending.is_empty() {
+        shelves.push(Shelf {
+            title: "Trending now".into(),
+            subtitle: Some("From Audius".into()),
+            tracks: trending,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
+
+    // "Made for you" is derived from what the user actually played; with no
+    // history it is simply absent rather than fabricated.
+    for artist in state.db.top_artists(3) {
+        let results = state.agg().search(&artist, 12).await;
+        if !results.tracks.is_empty() {
+            shelves.push(Shelf {
+                title: format!("More from {artist}"),
+                subtitle: Some("Because you listened".into()),
+                tracks: results.tracks,
+                albums: Vec::new(),
+                artists: Vec::new(),
+            });
+        }
+    }
+
+    // Genre rows: Indian languages first, since that is the stated focus.
+    for genre in ["Bollywood", "Punjabi", "Tamil", "Telugu", "Bengali", "Lo-Fi", "EDM"] {
+        let tracks = state.agg().by_genre(genre, 12).await;
+        if tracks.len() >= 4 {
+            shelves.push(Shelf {
+                title: genre.to_string(),
+                subtitle: Some("Popular right now".into()),
+                tracks,
+                albums: Vec::new(),
+                artists: Vec::new(),
+            });
+        }
+    }
+
+    Ok(shelves)
+}
+
+/// Explore screen: charts and editorial playlists from every provider.
+#[tauri::command]
+pub async fn explore(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
+    let mut shelves = Vec::new();
+    let chart = state.agg().search("top hits 2026", 20).await;
+    if !chart.tracks.is_empty() {
+        shelves.push(Shelf {
+            title: "Charts".into(),
+            subtitle: Some("What people are playing".into()),
+            tracks: chart.tracks,
+            albums: chart.albums,
+            artists: chart.artists,
+        });
+    }
+    for q in ["new releases 2026", "hindi hits", "punjabi hits", "tamil hits", "instrumental"] {
+        let results = state.agg().search(q, 12).await;
+        if !results.tracks.is_empty() {
+            shelves.push(Shelf {
+                title: title_case(q),
+                subtitle: None,
+                tracks: results.tracks,
+                albums: results.albums,
+                artists: results.artists,
+            });
+        }
+    }
+    Ok(shelves)
+}
+
+fn title_case(s: &str) -> String {
+    s.split_whitespace()
+        .map(|w| {
+            let mut c = w.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[derive(Serialize)]
+pub struct ResolvedTrack {
+    pub url: String,
+    pub kind: String,
+    pub title: String,
+    pub artist: String,
+}
+
+/// Turn a track into a URL the `<audio>` element can play.
+///
+/// Local files are exposed through the asset protocol (scoped to the folders
+/// the user actually added); remote previews and Audius streams are plain HTTPS
+/// URLs. A track that cannot play returns an error, never a silent no-op.
+#[tauri::command]
+pub async fn resolve_track(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    track: Track,
+) -> Result<ResolvedTrack, String> {
+    if track.provider == "local" {
+        let path = track
+            .local_path
+            .clone()
+            .ok_or_else(|| "Local track has no file path".to_string())?;
+        // Allow the folder that contains this file for the asset protocol.
+        if let Some(parent) = PathBuf::from(&path).parent() {
+            let _ = window.asset_protocol_scope().allow_directory(parent, true);
+        }
+        return Ok(ResolvedTrack {
+            url: asset_url(&path),
+            kind: "full".into(),
+            title: track.title,
+            artist: track.artist,
+        });
+    }
+    let resolved = state.agg().resolve(&track).await?;
+    Ok(ResolvedTrack {
+        url: resolved.url,
+        kind: resolved.kind.as_str().to_string(),
+        title: track.title,
+        artist: track.artist,
+    })
+}
+
+fn asset_url(path: &str) -> String {
+    // Percent-encode so Windows paths with spaces, '#' and unicode work.
+    let encoded = urlencoding::encode(path).replace("%2F", "/").replace("%3A", ":");
+    format!("asset://localhost/{encoded}")
+}
+
+// ────────────────────────────── library ──────────────────────────────────
+
+#[tauri::command]
+pub fn liked_tracks(state: State<'_, AppState>) -> Vec<Track> {
+    state.db.likes(500)
+}
+
+#[tauri::command]
+pub fn set_like(state: State<'_, AppState>, track: Track, liked: bool) -> Result<bool, String> {
+    state.db.set_like(&track, liked).map_err(|e| e.to_string())?;
+    Ok(liked)
+}
+
+#[tauri::command]
+pub fn recently_played(state: State<'_, AppState>) -> Vec<Track> {
+    state.db.recently_played(60)
+}
+
+#[tauri::command]
+pub fn record_play(state: State<'_, AppState>, track: Track, ms_played: i64) -> Result<(), String> {
+    state.db.record_play(&track, ms_played).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn playlists(state: State<'_, AppState>) -> Vec<Playlist> {
+    state.db.playlists()
+}
+
+#[tauri::command]
+pub fn create_playlist(state: State<'_, AppState>, name: String) -> Result<Playlist, String> {
+    if name.trim().is_empty() {
+        return Err("Playlist name cannot be empty".into());
+    }
+    state.db.create_playlist(name.trim(), None).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn rename_playlist(state: State<'_, AppState>, id: String, name: String) -> Result<(), String> {
+    state.db.rename_playlist(&id, name.trim()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_playlist(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.db.delete_playlist(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn playlist_tracks(state: State<'_, AppState>, id: String) -> Vec<Track> {
+    state.db.playlist_tracks(&id)
+}
+
+#[tauri::command]
+pub fn add_to_playlist(state: State<'_, AppState>, playlist_id: String, track: Track) -> Result<(), String> {
+    state
+        .db
+        .add_to_playlist(&playlist_id, &track)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn remove_from_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    track_id: String,
+) -> Result<(), String> {
+    state
+        .db
+        .remove_from_playlist(&playlist_id, &track_id)
+        .map_err(|e| e.to_string())
+}
+
+// ────────────────────────────── local music ──────────────────────────────
+
+#[derive(Serialize)]
+pub struct ScanReport {
+    pub files_found: usize,
+    pub added: usize,
+    pub updated: usize,
+    pub removed: usize,
+    pub folders: Vec<String>,
+    pub took_ms: u64,
+}
+
+#[tauri::command]
+pub async fn scan_folder(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<ScanReport, String> {
+    let dir = PathBuf::from(&path);
+    if !dir.is_dir() {
+        return Err(format!("{path} is not a folder"));
+    }
+    state.db.add_folder(&path).map_err(|e| e.to_string())?;
+    // Local playback reads files directly: grant the asset scope now.
+    let _ = window.asset_protocol_scope().allow_directory(&dir, true);
+
+    let started = std::time::Instant::now();
+    let folders: Vec<PathBuf> = state
+        .db
+        .folders()
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .collect();
+
+    // Filesystem + tag reading is blocking and can take seconds on a big
+    // collection, so it runs off the async runtime.
+    let tracks = tauri::async_runtime::spawn_blocking(move || Local::scan(&folders))
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut added = 0usize;
+    let mut updated = 0usize;
+    for track in &tracks {
+        match state.db.upsert_local(track) {
+            Ok(true) => added += 1,
+            Ok(false) => updated += 1,
+            Err(_) => {}
+        }
+    }
+    let removed = state.db.prune_missing_local();
+    state
+        .db
+        .set_setting("last_scan", &crate::db_now())
+        .ok();
+
+    Ok(ScanReport {
+        files_found: tracks.len(),
+        added,
+        updated,
+        removed,
+        folders: state.db.folders(),
+        took_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+#[tauri::command]
+pub fn local_folders(state: State<'_, AppState>) -> Vec<String> {
+    state.db.folders()
+}
+
+#[tauri::command]
+pub fn remove_local_folder(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    state.db.remove_folder(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn local_tracks(state: State<'_, AppState>, query: Option<String>, limit: Option<usize>) -> Vec<Track> {
+    let limit = limit.unwrap_or(500);
+    match query {
+        Some(q) if !q.trim().is_empty() => state.db.search_local(&q, limit),
+        _ => state.db.local_tracks(limit),
+    }
+}
+
+/// Embedded cover art for a local track, cached as a file the webview can load.
+#[tauri::command]
+pub fn local_artwork(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<Option<String>, String> {
+    let tracks = state.db.local_tracks(100_000);
+    let Some(track) = tracks.iter().find(|t| t.id == track_id || t.id == format!("local:{track_id}")) else {
+        return Ok(None);
+    };
+    let Some(path) = track.local_path.clone() else { return Ok(None) };
+    let cache = state.cache_dir.join("artwork");
+    let _ = window.asset_protocol_scope().allow_directory(&cache, false);
+    match Local::artwork_for(std::path::Path::new(&path), &cache) {
+        Some(file) => Ok(Some(asset_url(&file.to_string_lossy()))),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+pub fn supported_audio_extensions() -> Vec<String> {
+    AUDIO_EXTS.iter().map(|s| s.to_string()).collect()
+}
+
+// ────────────────────────────── providers / settings ─────────────────────
+
+#[tauri::command]
+pub fn providers(state: State<'_, AppState>) -> Vec<ProviderStatus> {
+    state.agg().statuses()
+}
+
+#[tauri::command]
+pub async fn provider_health(state: State<'_, AppState>) -> Result<Vec<ProviderStatus>, String> {
+    Ok(state.agg().statuses_with_health().await)
+}
+
+#[tauri::command]
+pub fn get_setting(state: State<'_, AppState>, key: String) -> Option<String> {
+    state.db.setting(&key)
+}
+
+#[tauri::command]
+pub fn set_setting(state: State<'_, AppState>, key: String, value: String) -> Result<(), String> {
+    state.db.set_setting(&key, &value).map_err(|e| e.to_string())?;
+    if key == "audius_api_key" {
+        state.rebuild_providers();
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct AppInfo {
+    pub version: String,
+    pub db_path: String,
+    pub cache_dir: String,
+    pub local_files: i64,
+    pub likes: usize,
+    pub playlists: usize,
+    pub platform: String,
+}
+
+#[tauri::command]
+pub fn app_info(state: State<'_, AppState>) -> AppInfo {
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        db_path: state.db.path.to_string_lossy().to_string(),
+        cache_dir: state.cache_dir.to_string_lossy().to_string(),
+        local_files: state.db.local_count(),
+        likes: state.db.likes(100_000).len(),
+        playlists: state.db.playlists().len(),
+        platform: std::env::consts::OS.to_string(),
+    }
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
+    state.db.clear_history().map_err(|e| e.to_string())
+}
+
+// ────────────────────────────── downloads / cache ─────────────────────────
+
+#[derive(Serialize)]
+pub struct CacheEntry {
+    pub track_id: String,
+    pub file: String,
+    pub bytes: u64,
+    pub cached_at: i64,
+    pub track: Option<Track>,
+}
+
+#[derive(Serialize)]
+pub struct CacheSummary {
+    pub entries: Vec<CacheEntry>,
+    pub total_bytes: u64,
+}
+
+/// Download a 30-second preview for offline playback. Full streaming tracks are
+/// refused by the core (see `cache::cache_preview`) — the licence covers
+/// streaming, not saving.
+#[tauri::command]
+pub async fn download_track(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    track: Track,
+) -> Result<String, String> {
+    let file = crate::cache::cache_preview(&track, &state.cache_dir).await?;
+    if let Some(parent) = file.parent() {
+        let _ = window.asset_protocol_scope().allow_directory(parent, false);
+    }
+    // Remember the metadata so the Downloads screen can show a real title.
+    state
+        .db
+        .set_setting(&format!("download:{}", track.id), &serde_json::to_string(&track).unwrap_or_default())
+        .map_err(|e| e.to_string())?;
+    Ok(asset_url(&file.to_string_lossy()))
+}
+
+#[tauri::command]
+pub fn downloads(state: State<'_, AppState>) -> CacheSummary {
+    let files = crate::cache::cached_files(&state.cache_dir);
+    let mut entries = Vec::new();
+    let mut total = 0u64;
+    for (name, bytes, cached_at) in files {
+        total += bytes;
+        let track_id = name.replace('_', ":");
+        // The on-disk name is lossy for ids containing '_'; fall back to the
+        // stored settings key when the reconstructed id does not match.
+        let track = state
+            .db
+            .setting(&format!("download:{track_id}"))
+            .or_else(|| state.db.setting(&format!("download:{name}")))
+            .and_then(|json| serde_json::from_str::<Track>(&json).ok());
+        entries.push(CacheEntry {
+            track_id,
+            file: name,
+            bytes,
+            cached_at,
+            track,
+        });
+    }
+    entries.sort_by_key(|e| std::cmp::Reverse(e.cached_at));
+    CacheSummary { entries, total_bytes: total }
+}
+
+#[tauri::command]
+pub async fn remove_download(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
+    crate::cache::delete_cached(&track_id, &state.cache_dir);
+    let _ = state.db.delete_setting(&format!("download:{track_id}"));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn clear_downloads(state: State<'_, AppState>) -> u64 {
+    crate::cache::clear_cache(&state.cache_dir)
+}
+
+/// Local playback of a cached preview (works with no connection).
+#[tauri::command]
+pub async fn cached_track_url(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<String, String> {
+    let dir = state.cache_dir.join("previews");
+    let file = dir.join(format!(
+        "{}.mp3",
+        track_id
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect::<String>()
+    ));
+    if !file.exists() {
+        return Err("This track is not downloaded".into());
+    }
+    let _ = window.asset_protocol_scope().allow_directory(&dir, true);
+    Ok(asset_url(&file.to_string_lossy()))
+}
+
+// ────────────────────────────── lyrics ───────────────────────────────────
+
+#[derive(Serialize)]
+pub struct LyricsResult {
+    pub text: Option<String>,
+    pub source: String,
+    pub note: Option<String>,
+}
+
+/// Lyrics from the local file's embedded tags. Remote lyrics cannot be shown
+/// without a licensed lyrics provider, so those return an honest explanation
+/// instead of placeholder text.
+#[tauri::command]
+pub async fn lyrics(state: State<'_, AppState>, track: Track) -> Result<LyricsResult, String> {
+    if track.provider == "local" {
+        if let Some(text) = crate::cache::lyrics_for(&track) {
+            return Ok(LyricsResult {
+                text: Some(text),
+                source: "embedded".into(),
+                note: None,
+            });
+        }
+        return Ok(LyricsResult {
+            text: None,
+            source: "embedded".into(),
+            note: Some("This file has no embedded lyrics.".into()),
+        });
+    }
+    let _ = state;
+    Ok(LyricsResult {
+        text: None,
+        source: "none".into(),
+        note: Some(
+            "Lyrics for streamed tracks need a licensed lyrics provider, which is not connected yet."
+                .into(),
+        ),
+    })
+}
+
+// ────────────────────────────── helpers used above ───────────────────────
