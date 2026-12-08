@@ -63,34 +63,31 @@ jobs:
       # Log to the workspace and post the failure onto the commit: raw Actions
       # logs are not fetchable everywhere (that is how the first MSI attempt
       # failed invisibly).
+      # Driven from bash so a failure of any kind lands in the log (a pwsh
+      # step that dies early leaves no output to report).
       - name: Build the MSI installer
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force dist/logs | Out-Null
-          # ref_name is a tag on a tag build, but a *branch name* on a manual
-          # dispatch — so validate, then fall back to the crate version.
-          $version = "${{ github.ref_name }}" -replace '^v', ''
-          if ($version -notmatch '^\d+(\.\d+){1,3}$') {
-            $version = (Select-String -Path crates/banu-win32/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' |
-              Select-Object -First 1).Matches.Groups[1].Value
-          }
-          if ($version -notmatch '^\d+(\.\d+){1,3}$') { $version = "0.0.0" }
-          "MSI version: $version"
-          try {
-            & ./installer/build-msi.ps1 -PayloadDir dist/BANU-MUSIC-windows -Version $version -Out dist/BANU-MUSIC.msi *>&1 |
-              Tee-Object -FilePath dist/logs/msi.log
-            # The script reports toolchain problems itself; the pipeline hides
-            # $LASTEXITCODE, so look for the marker too.
-            if ($LASTEXITCODE -ne 0 -or (Select-String -Path dist/logs/msi.log -Pattern 'TOOLCHAIN INCOMPLETE' -Quiet)) {
-              throw "build-msi.ps1 failed (see log above)"
-            }
-            Get-FileHash dist/BANU-MUSIC.msi -Algorithm SHA256 | Format-List
-          } catch {
-            "MSI BUILD FAILED: $_" | Tee-Object -FilePath dist/logs/msi.log -Append
-            throw
-          }
+          mkdir -p dist/logs
+          VERSION="${{ github.ref_name }}"
+          VERSION="${VERSION#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
+            VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' Cargo.toml | head -1)"
+          fi
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || VERSION="0.0.0"
+          echo "MSI version: $VERSION" | tee dist/logs/msi.log
+          echo "pwd: $(pwd)" | tee -a dist/logs/msi.log
+          set -o pipefail
+          pwsh -NoProfile -File installer/build-msi.ps1 \
+            -PayloadDir "dist/BANU-MUSIC-windows" -Version "$VERSION" \
+            -Out "dist/BANU-MUSIC.msi" 2>&1 | tee -a dist/logs/msi.log
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            echo "build-msi.ps1 exited $STATUS"
+            exit "$STATUS"
+          fi
+          sha256sum dist/BANU-MUSIC.msi | tee -a dist/logs/msi.log
+          ls -la dist/BANU-MUSIC.msi | tee -a dist/logs/msi.log
 
       # Reuse the same chunked, battle-tested reporter the CI workflow uses;
       # PowerShell quoting around backtick fences proved unreliable.
