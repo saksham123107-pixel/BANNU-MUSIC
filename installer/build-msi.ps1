@@ -57,10 +57,7 @@ $wixpdb = Join-Path $env:TEMP "banu.wixpdb"
 New-Item -ItemType Directory -Force (Split-Path -Parent $Out) | Out-Null
 
 Write-Host "candle: $Version -> $PayloadDir"
-# -ext on *candle* as well: extension elements (util:CloseApplication) are
-# resolved at compile time; passing it only to light is the classic CNDL0200.
 & candle.exe -nologo `
-    -ext WixUtilExtension `
     -dVersion="$Version" `
     -dPayloadDir="$PayloadDir" `
     -dScriptDir="$here" `
@@ -70,7 +67,6 @@ if ($LASTEXITCODE -ne 0) { throw "candle failed ($LASTEXITCODE)" }
 
 Write-Host "light: -> $Out"
 & light.exe -nologo `
-    -ext WixUtilExtension `
     -cultures:en-us `
     -out "$Out" `
     -pdbout "$wixpdb" `

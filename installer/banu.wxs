@@ -13,8 +13,7 @@
                -dScriptDir=installer -out out.wixobj installer/banu.wxs
     light.exe -ext WixUtilExtension -cultures:en-us -out BANU-MUSIC.msi out.wixobj
 -->
-<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
-     xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
 
   <Product Id="*"
            Name="BANU MUSIC"
@@ -49,9 +48,10 @@
         <Directory Id="INSTALLFOLDER" Name="BANU MUSIC">
           <Component Id="MainExecutable" Guid="*" Win64="yes">
             <File Id="BanuExe" Source="$(var.PayloadDir)\banu.exe" KeyPath="yes" />
-            <!-- Let an upgrade replace a running app instead of failing.
-                 In WiX v3 this is a Component child, not a File child. -->
-            <util:CloseApplication Id="CloseBanu" Target="banu.exe" CloseMessage="no" RebootPrompt="no" />
+            <!-- No explicit "close the running app" action: Windows Installer
+                 uses Restart Manager (MSI 4.0+) to do that on upgrade, so the
+                 util: extension — and its compile-time schema fights — is not
+                 needed at all. -->
           </Component>
 
           <Directory Id="DataFolder" Name="data">
