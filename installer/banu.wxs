@@ -4,15 +4,14 @@
 
   Installs the app the way a normal Windows program installs:
     * banu.exe + data\ + media\ into Program Files\BANU MUSIC
-    * Start-menu and desktop shortcuts, Add/Remove Programs entry with an icon
+    * Start-menu and desktop shortcuts, an Add/Remove Programs entry with icon
     * the Microsoft Edge **WebView2 Evergreen runtime**, if it is missing
 
-  WebView2 is a hard prerequisite for the webview UI: without it the app falls
-  back to its native renderer. It ships as a separate Microsoft component (not
-  ours to redistribute inside the MSI), so the installer runs Microsoft's own
-  bootstrapper, which needs a connection the first time and is a no-op after.
-
-  Build: candle.exe banu.wxs && light.exe -ext WixUtilExtension banu.wxs
+  Build (WiX v3 toolset, i.e. candle.exe / light.exe — NOT the dotnet `wix` v4
+  tool, which has neither):
+    candle.exe -dVersion=0.3.0 -dPayloadDir=dist/BANU-MUSIC-windows \
+               -dScriptDir=installer -out out.wixobj installer/banu.wxs
+    light.exe -ext WixUtilExtension -cultures:en-us -out BANU-MUSIC.msi out.wixobj
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
      xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
@@ -34,15 +33,14 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of BANU MUSIC is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
-    <!-- Windows Installer 5.0 (Win7 SP1+) / Win10+ -->
-    <Condition Message="BANU MUSIC needs Windows 10 or newer.">
-      <![CDATA[Installed OR (VersionNT >= 603)]]>
+    <Condition Message="BANU MUSIC needs Windows 7 SP1 or newer.">
+      <![CDATA[Installed OR (VersionNT >= 601)]]>
     </Condition>
 
     <!-- Add/Remove Programs entry -->
     <Icon Id="BanuIcon" SourceFile="$(var.PayloadDir)\banu.exe" />
     <Property Id="ARPPRODUCTICON" Value="BanuIcon" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/saksham123107-pixel/BANNU-MUSIC" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/saksham123107-pixel/BANU-MUSIC" />
     <Property Id="ARPNOMODIFY" Value="1" />
 
     <!-- ── files ─────────────────────────────────────────────────────── -->
@@ -50,10 +48,8 @@
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLFOLDER" Name="BANU MUSIC">
           <Component Id="MainExecutable" Guid="*" Win64="yes">
-            <File Id="BanuExe"
-                  Source="$(var.PayloadDir)\banu.exe"
-                  KeyPath="yes">
-              <!-- Let the installer replace a running app instead of failing. -->
+            <File Id="BanuExe" Source="$(var.PayloadDir)\banu.exe" KeyPath="yes">
+              <!-- Let an upgrade replace a running app instead of failing. -->
               <util:CloseApplication Id="CloseBanu" Target="banu.exe" CloseMessage="no" RebootPrompt="no" />
             </File>
           </Component>
@@ -124,10 +120,10 @@
     </Feature>
 
     <!-- ── WebView2 runtime ──────────────────────────────────────────
-         Detected by the Evergreen runtime's own registration key. If absent,
-         Microsoft's bootstrapper is downloaded and run silently. It is a
-         no-op when the runtime is already present (which is the case on
-         Windows 11 and on updated Windows 10). -->
+         Detected through the Evergreen runtime's own registration key. If it is
+         absent, Microsoft's bootstrapper is downloaded and run silently
+         (install-webview2.js). It is a no-op when the runtime is already there,
+         which is the case on Windows 11 and on updated Windows 10. -->
     <Property Id="WEBVIEW2_RUNTIME">
       <RegistrySearch Id="WebView2Machine"
                       Root="HKLM"
@@ -143,24 +139,23 @@
                       Type="raw" />
     </Property>
 
-    <CustomAction Id="InstallWebView2"
-                  Execute="deferred"
-                  Impersonate="no"
-                  Return="ignore"
-                  Script="jscript"
-                  BinaryKey="WebView2Script"
-                  DllEntry="InstallWebView2" />
-    <CustomAction Id="MarkWebView2Attempted"
-                  Property="WEBVIEW2_ATTEMPTED"
-                  Value="1" />
-
     <Binary Id="WebView2Script" SourceFile="$(var.ScriptDir)\install-webview2.js" />
 
+    <!-- JScript custom action: a *script* action takes BinaryKey + DllEntry only.
+         No `Script` attribute — that is the v4 syntax and candle rejects the
+         combination. -->
+    <CustomAction Id="InstallWebView2"
+                  BinaryKey="WebView2Script"
+                  DllEntry="InstallWebView2"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
     <InstallExecuteSequence>
-      <!-- Only when neither machine-wide nor per-user runtime was found. -->
       <Custom Action="InstallWebView2"
-              After="InstallFiles"
-              Condition="NOT WEBVIEW2_RUNTIME AND NOT WEBVIEW2_RUNTIME_USER AND NOT Installed" />
+              After="InstallFiles">
+        <![CDATA[NOT WEBVIEW2_RUNTIME AND NOT WEBVIEW2_RUNTIME_USER AND NOT Installed]]>
+      </Custom>
     </InstallExecuteSequence>
   </Product>
 </Wix>
