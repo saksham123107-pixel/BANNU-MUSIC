@@ -35,10 +35,21 @@ foreach ($needed in @("data\catalog.json", "data\genre_demo.json", "media\demo\d
 
 # WiX v3 (candle/light) must be on PATH. Note: the "wix" dotnet tool is WiX v4+
 # and ships a single `wix.exe`, *not* candle/light — it cannot build this file.
+$missing = @()
 foreach ($exe in @("candle.exe", "light.exe")) {
-    if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) {
-        throw "$exe not found on PATH. Install the WiX v3 toolset (choco install wixtoolset -y) or use the release workflow, which does it for you."
+    if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { $missing += $exe }
+}
+if ($missing.Count -gt 0) {
+    $dirs = ($env:PATH -split ';' | Where-Object { $_ -match 'wix' }) -join "`n  "
+    # Exit 2 = "toolchain incomplete", as distinct from a .wxs error (candle fails with 10+).
+    Write-Host "TOOLCHAIN INCOMPLETE: missing $($missing -join ', ')"
+    Write-Host "WiX-ish dirs on PATH:`n  $dirs"
+    Write-Host "candidate paths:"
+    foreach ($p in @("$env:ProgramFiles(x86)\WiX Toolset v3.14\bin", "$env:ProgramFiles\WiX Toolset v3.14\bin",
+                     "$env:WIX\bin", "$env:USERPROFILE\.dotnet\tools")) {
+        Write-Host "  $p -> exists=$(Test-Path $p)"
     }
+    exit 2
 }
 
 $wixobj = Join-Path $env:TEMP "banu.wixobj"
