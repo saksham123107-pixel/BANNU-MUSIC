@@ -119,13 +119,16 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
+      # Keep the build log inside the workspace: the artifact can then be
+      # downloaded with any GitHub client, even when blob storage is blocked.
       - name: Build debug APK
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee /tmp/banu-android.log
+          mkdir -p build-logs
+          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee build-logs/android.log
           STATUS=${PIPESTATUS[0]}
           if [ "$STATUS" -ne 0 ]; then
-            bash ../scripts/report-ci.sh /tmp/banu-android.log "Android · assembleDebug"
+            bash ../scripts/report-ci.sh build-logs/android.log "Android · assembleDebug"
             exit "$STATUS"
           fi
 
@@ -134,7 +137,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-build-log
-          path: /tmp/banu-android.log
+          path: android/build-logs/android.log
           if-no-files-found: ignore
 
       - name: Upload APK

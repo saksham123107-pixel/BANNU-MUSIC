@@ -22,3 +22,6 @@ data/library.json.tmp
 .DS_Store
 Thumbs.db
 *.log
+
+# ── CI build logs (uploaded as artifacts) ──
+android/build-logs/
