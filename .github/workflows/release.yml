@@ -47,13 +47,37 @@ jobs:
 
       # A real installer, not just a zip: Program Files, shortcuts, and the
       # WebView2 runtime installed when the machine does not have it.
+      # Log to the workspace and post the failure onto the commit: raw Actions
+      # logs are not fetchable everywhere (that is how the first MSI attempt
+      # failed invisibly).
       - name: Build the MSI installer
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          New-Item -ItemType Directory -Force dist/logs | Out-Null
           $version = "${{ github.ref_name }}" -replace '^v', ''
           if (-not $version) { $version = "0.0.0" }
-          ./installer/build-msi.ps1 -PayloadDir dist/BANU-MUSIC-windows -Version $version -Out dist/BANU-MUSIC.msi
-          Get-FileHash dist/BANU-MUSIC.msi -Algorithm SHA256 | Format-List
+          try {
+            ./installer/build-msi.ps1 -PayloadDir dist/BANU-MUSIC-windows -Version $version -Out dist/BANU-MUSIC.msi *>&1 |
+              Tee-Object -FilePath dist/logs/msi.log
+            if ($LASTEXITCODE -ne 0) { throw "build-msi.ps1 exited $LASTEXITCODE" }
+            Get-FileHash dist/BANU-MUSIC.msi -Algorithm SHA256 | Format-List
+          } catch {
+            "MSI BUILD FAILED: $_" | Tee-Object -FilePath dist/logs/msi.log -Append
+            $body = "**Release · MSI build failed**`n`n``````" + (Get-Content dist/logs/msi.log -Raw) + "`n``````"
+            $body | Out-File -Encoding utf8 dist/logs/msi.md
+            gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@dist/logs/msi.md
+            throw
+          }
+
+      - name: Upload MSI build log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msi-build-log
+          path: dist/logs/msi.log
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
