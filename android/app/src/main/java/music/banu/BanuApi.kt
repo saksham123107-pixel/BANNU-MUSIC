@@ -201,6 +201,7 @@ object BanuApi {
         likes.clear()
         likes.addAll(p.getStringSet("liked", emptySet()) ?: emptySet())
         loadCatalog()
+        restorePlaylists()
     }
 
     /** Parse the embedded catalog (idempotent, a few milliseconds). */
@@ -464,6 +465,28 @@ object BanuApi {
         return PlaylistPage(p.id, p.name, p.description, ids.mapNotNull { byId[it] })
     }
 
+    /** Keep playlists across launches (the phone has no account). */
+    fun restorePlaylists() {
+        val raw = prefs?.getString("playlists", null) ?: return
+        playlists.clear()
+        for (entry in raw.split('\n')) {
+            if (entry.isBlank()) continue
+            val parts = entry.split('\t')
+            playlists.add(
+                Playlist(
+                    id = parts.getOrNull(0).orEmpty(),
+                    name = parts.getOrNull(1).orEmpty(),
+                    trackCount = parts.getOrNull(2)?.toIntOrNull() ?: 0,
+                ),
+            )
+        }
+    }
+
+    private fun persistPlaylists() {
+        val rows = playlists.joinToString("\n") { "${it.id}\t${it.name}\t${it.trackCount}" }
+        prefs?.edit()?.putString("playlists", rows)?.apply()
+    }
+
     suspend fun createPlaylist(name: String): Playlist {
         val p = Playlist(
             id = "pl" + System.currentTimeMillis().toString(36),
@@ -472,6 +495,7 @@ object BanuApi {
                 .format(java.util.Date()),
         )
         playlists.add(p)
+        persistPlaylists()
         return p
     }
 
@@ -483,6 +507,7 @@ object BanuApi {
         prefs?.edit()?.putString(key, ids.joinToString(","))?.apply()
         val idx = playlists.indexOfFirst { it.id == playlistId }
         if (idx >= 0) playlists[idx] = playlists[idx].copy(trackCount = ids.size)
+        persistPlaylists()
         return playlist(playlistId)
     }
 
@@ -509,6 +534,7 @@ object BanuApi {
     suspend fun setQueue(tracks: List<Track>, index: Int): QueueState {
         queueIds = tracks.map { it.id }
         queueIndex = index
+        queuePlaying = true
         return queueState()
     }
 

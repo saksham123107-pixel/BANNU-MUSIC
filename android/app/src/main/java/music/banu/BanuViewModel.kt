@@ -1,8 +1,8 @@
 /* BANU MUSIC — Android state holder.
  *
- * Single source of truth for the UI. Every network call is a coroutine that
- * updates a StateFlow, so Compose re-renders only the affected part of the
- * screen — the phone stays smooth even on the 303-track catalog and scales.
+ * Single source of truth for the UI. Catalog work is a coroutine that updates a
+ * StateFlow, so Compose re-renders only the affected part of the screen. The
+ * catalog is local (bundled in the APK), so "loading" is a few milliseconds.
  */
 package music.banu
 
