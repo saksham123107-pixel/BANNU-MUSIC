@@ -119,59 +119,31 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      # Keep the build log inside the workspace, and resolve the compile
-      # classpath separately so an "everything is unresolved" failure can be
-      # diagnosed from the report alone.
+      # Keep the build log inside the workspace so a failure report (and the
+      # digest below) can be read from any GitHub client.
       - name: Build debug APK
         run: |
           mkdir -p build-logs
-          {
-            echo "--- java ---";   java -version 2>&1 | head -2
-            echo "--- gradle ---"; gradle --version 2>&1 | grep -E "^Gradle|^JVM"
-          } > build-logs/android.log 2>&1 || true
-          gradle --no-daemon -q :app:dependencies --configuration debugCompileClasspath \
-            > build-logs/classpath.log 2>&1 || true
-          {
-            echo "=== plain evaluation markers ==="
-            gradle --no-daemon --no-build-cache --no-configuration-cache :app:banuProbe > build-logs/raw-probe.log 2>&1 || true
-            grep -nE "BANU:|Exception|Caused|Task with name|preBuild|Copy|What went wrong" build-logs/raw-probe.log | head -25
-            echo "--- raw (all) ---"
-            cat build-logs/raw-probe.log
-            echo "=== build.gradle.kts seen on the runner ==="
-            sha256sum app/build.gradle.kts
-            wc -l app/build.gradle.kts
-            tail -16 app/build.gradle.kts
-            echo "=== project dir / tasks ==="
-            gradle --no-daemon -q :app:properties 2>&1 | grep -E "^projectDir|^buildFile|^rootDir" | head -5
-            gradle --no-daemon -q :app:tasks --all 2>&1 | grep -iE "banuProbe|BUILD" | head -5
-            echo "=== probe ==="
-            gradle --no-daemon :app:banuProbe 2>&1 | grep -E "BANU probe|not found|error" | head -10
-          } > build-logs/probe.log 2>&1 || true
           set -o pipefail
-          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee -a build-logs/android.log
+          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee build-logs/android.log
           STATUS=${PIPESTATUS[0]}
           if [ "$STATUS" -ne 0 ]; then
             bash ../scripts/report-ci.sh build-logs/android.log "Android · assembleDebug"
             exit "$STATUS"
           fi
 
-      # A short, always-posted digest of the classpath + versions: if the long
-      # report is rate-limited or truncated, this still lands on the commit.
+      # A short, always-posted digest: even when the long report is truncated or
+      # rate-limited, the head of the log still lands on the commit.
       - name: Post build digest
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo '**Android · build digest**'
+            echo '**Android · assembleDebug log (head)**'
             echo
             echo '```'
-            head -c 3000 build-logs/android.log 2>/dev/null
-            echo
-            echo '--- resolved debugCompileClasspath ---'
-            head -c 4000 build-logs/classpath.log 2>/dev/null
-            echo '--- probe ---'
-            head -c 4000 build-logs/probe.log 2>/dev/null
+            head -c 12000 build-logs/android.log 2>/dev/null
             echo
             echo '```'
           } > build-logs/digest.md

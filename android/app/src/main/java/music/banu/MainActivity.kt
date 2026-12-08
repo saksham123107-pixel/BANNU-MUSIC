@@ -354,14 +354,18 @@ private fun LibraryScreen(state: UiState, vm: BanuViewModel) {
         }
         items(state.playlists, key = { it.id }) { p ->
             Row(
-                Modifier.fillMaxWidth().clickable { },
+                Modifier.fillMaxWidth().clickable { vm.playPlaylist(p) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ArtTile(id = p.id, label = p.title, size = 48, radius = 8)
+                ArtTile(id = p.id, label = p.name, size = 48, radius = 8)
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(p.name, color = Color.White, fontSize = 14.sp, maxLines = 1)
-                    Text("${p.trackCount} songs", color = Muted, fontSize = 11.sp)
+                    Text(
+                        if (p.trackCount == 0) "Empty playlist" else "${p.trackCount} songs",
+                        color = Muted,
+                        fontSize = 11.sp,
+                    )
                 }
             }
         }

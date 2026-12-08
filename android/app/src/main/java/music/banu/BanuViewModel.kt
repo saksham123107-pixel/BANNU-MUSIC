@@ -182,6 +182,22 @@ class BanuViewModel : ViewModel() {
         }
     }
 
+    /** Open a playlist and play it from the top. */
+    fun playPlaylist(playlist: Playlist) {
+        viewModelScope.launch {
+            runCatching { BanuApi.playlist(playlist.id) }.onSuccess { page ->
+                if (page.tracks.isEmpty()) {
+                    _state.value = _state.value.copy(error = "\"${playlist.name}\" is empty — add songs from a track menu.")
+                } else {
+                    play(page.tracks, 0)
+                    _state.value = _state.value.copy(error = null)
+                }
+            }.onFailure {
+                _state.value = _state.value.copy(error = "Could not open playlist")
+            }
+        }
+    }
+
     fun addToPlaylist(playlist: Playlist, track: Track) {
         viewModelScope.launch {
             runCatching { BanuApi.addToPlaylist(playlist.id, track.id) }.onSuccess { updated ->
