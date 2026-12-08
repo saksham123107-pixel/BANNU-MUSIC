@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# `gh` only authenticates from an env var; scripts/report-ci.sh posts build
+# failures back to the commit so they are readable from anywhere.
+env:
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
   # ─────────────── Windows PC: the app itself ───────────────
   windows:
