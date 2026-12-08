@@ -48,29 +48,18 @@ android {
         compose = true
     }
 
-    // The APK carries the same catalog + demo audio the Windows app uses, copied
-    // in at build time from the repo's data/ and media/ folders — one source of
-    // truth, nothing duplicated in git.
-    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/banuAssets"))
+    // catalog.json and demo/*.wav are read straight from the repo.
+    sourceSets["main"].assets.srcDirs("../data", "../media")
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 }
 
-println("BANU: before bundleAppData")
-/**
- * Copy data/catalog.json → assets/catalog.json and media/demo/*.wav →
- * assets/demo/ so the phone app plays offline with no server.
- */
-val bundleAppData by tasks.registering(Copy::class) {
-    from(rootProject.file("../data/catalog.json"))
-    from(rootProject.file("../media/demo")) { into("demo") }
-    into(layout.buildDirectory.dir("generated/banuAssets"))
-}
-
-tasks.named("preBuild") { dependsOn(bundleAppData) }
-
+println("BANU: before asset dirs")
+// The APK carries the same catalog + demo audio the Windows app uses: point the
+// asset source set straight at the repo's data/ and media/ folders, so there is
+// one source of truth and no copy step to keep in sync.
 println("BANU: before dependencies{}")
 dependencies {
     extra["banuDepsBlockRan"] = true
