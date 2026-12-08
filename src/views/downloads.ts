@@ -4,7 +4,7 @@ import { emptyState, errorState, loadingState, openModal, closeModal, toast } fr
 import { pageHead } from "./helpers";
 import { icon } from "../lib/icons";
 import { player } from "../core/player";
-import { formatBytes, formatDate } from "../lib/format";
+import { formatBytes, formatDate, toPlayableUrl } from "../lib/format";
 import type { RouteContext } from "../router";
 
 /**
@@ -75,7 +75,7 @@ export async function downloadsView(_ctx: RouteContext): Promise<HTMLElement> {
             void api
               .cachedTrackUrl(entry.trackId)
               .then((url) => {
-                const audio = new Audio(url);
+                const audio = new Audio(toPlayableUrl(url));
                 void audio.play();
               })
               .catch((e: Error) => toast(e.message, "error"));

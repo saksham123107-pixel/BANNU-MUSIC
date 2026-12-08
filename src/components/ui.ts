@@ -1,6 +1,6 @@
 /** Small reusable UI pieces shared by all screens. */
 import { artworkEl, escapeHtml, h } from "../lib/dom";
-import { artworkFallback, initials } from "../lib/format";
+import { artworkFallback, initials, toPlayableUrl } from "../lib/format";
 import { icon } from "../lib/icons";
 import { api } from "../lib/ipc";
 import type { Track } from "../lib/types";
@@ -111,7 +111,12 @@ export function artBox(track: Track, cls = "track-art"): HTMLElement {
       .then((url) => {
         if (!url) return;
         wrap.replaceChildren(
-          artworkEl(url, `${track.title} artwork`, artworkFallback(track), initials(track.artist || track.title)),
+          artworkEl(
+            toPlayableUrl(url),
+            `${track.title} artwork`,
+            artworkFallback(track),
+            initials(track.artist || track.title),
+          ),
         );
       })
       .catch(() => undefined);

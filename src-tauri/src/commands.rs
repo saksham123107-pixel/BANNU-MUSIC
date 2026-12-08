@@ -237,10 +237,12 @@ pub async fn resolve_track(
     })
 }
 
+/// Mark a local file for the webview. The frontend converts this with Tauri's
+/// `convertFileSrc`, which picks the platform-correct asset origin
+/// (`http://asset.localhost` on Windows and Android, `asset://localhost`
+/// elsewhere). Building that URL here would break one of the two targets.
 fn asset_url(path: &str) -> String {
-    // Percent-encode so Windows paths with spaces, '#' and unicode work.
-    let encoded = urlencoding::encode(path).replace("%2F", "/").replace("%3A", ":");
-    format!("asset://localhost/{encoded}")
+    format!("file://{path}")
 }
 
 // ────────────────────────────── library ──────────────────────────────────

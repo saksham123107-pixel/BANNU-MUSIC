@@ -24,7 +24,6 @@ tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "gzip"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 lofty = "0.21"
-urlencoding = "2"
 thiserror = "2"
 futures-util = "0.3"
 tracing = "0.1"

@@ -1,3 +1,4 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
 import type { AudioKind, Track } from "./types";
 
 export function formatTime(ms: number): string {
@@ -87,4 +88,14 @@ export function formatBytes(bytes: number): string {
 export function formatDate(ms: number): string {
   if (!ms) return "";
   return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+/**
+ * Local files come back from Rust as `file://<absolute path>`; Tauri's own
+ * helper converts that to the correct asset origin for the platform. Provider
+ * HTTPS URLs pass through unchanged.
+ */
+export function toPlayableUrl(url: string): string {
+  if (!url.startsWith("file://")) return url;
+  return convertFileSrc(url.slice("file://".length));
 }

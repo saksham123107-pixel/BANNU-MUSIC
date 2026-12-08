@@ -13,6 +13,7 @@
  */
 import { api } from "../lib/ipc";
 import type { AudioKind, RepeatMode, Track } from "../lib/types";
+import { toPlayableUrl } from "../lib/format";
 
 export interface PlayerSnapshot {
   track: Track | null;
@@ -233,7 +234,7 @@ class Player {
       // If the user moved on while we were resolving, drop this result.
       if (this.queue[this.index]?.id !== track.id) return;
       this.kind = resolved.kind;
-      this.audio.src = resolved.url;
+      this.audio.src = toPlayableUrl(resolved.url);
       this.audio.load();
       if (autoplay) {
         await this.audio.play();
@@ -261,7 +262,7 @@ class Player {
     this.preloadedIndex = nextPos;
     try {
       const resolved = await api.resolveTrack(next);
-      this.preload.src = resolved.url;
+      this.preload.src = toPlayableUrl(resolved.url);
       this.preload.load();
       this.preloadedUrl = resolved.url;
     } catch {
