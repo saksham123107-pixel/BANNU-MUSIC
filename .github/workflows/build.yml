@@ -116,18 +116,17 @@ jobs:
           if [ -z "$EXE" ]; then echo "::error::release exe not found"; exit 1; fi
           mkdir -p portable
           cp "$EXE" portable/BANNU-MUSIC.exe
-          cat > portable/README.txt <<'TXT'
-BANNU MUSIC - portable build
-============================
-Run BANNU-MUSIC.exe directly. No installer, no admin rights.
-
-Requirement: Microsoft Edge WebView2 Runtime (present on Windows 10/11 by
-default). If the window does not appear, install it from:
-https://developer.microsoft.com/microsoft-edge/webview2/
-
-Your library lives in %APPDATA%\music.bannu.app and the cache in
-%LOCALAPPDATA%\music.bannu.app.
-TXT
+          printf '%s\n' \
+            'BANNU MUSIC - portable build' \
+            '============================' \
+            'Run BANNU-MUSIC.exe directly. No installer, no admin rights.' \
+            '' \
+            'Requirement: Microsoft Edge WebView2 Runtime (present on Windows 10/11 by' \
+            'default). If the window does not appear, install it from:' \
+            'https://developer.microsoft.com/microsoft-edge/webview2/' \
+            '' \
+            'Your library lives in %APPDATA%\music.bannu.app and the cache in' \
+            '%LOCALAPPDATA%\music.bannu.app.' > portable/README.txt
           cd portable && 7z a ../out/BANNU-MUSIC-portable.zip . && cd ..
           ls -la out
 
