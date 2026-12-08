@@ -17,9 +17,14 @@ BODY_FILE="$(mktemp 2>/dev/null || echo /tmp/banu-report.md)"
 if [ ! -s "$LOG" ]; then
   printf '**%s failed** — no log captured.\n' "$LABEL" > "$BODY_FILE"
 else
-  # Keep the tail: that is where compiler and test errors live.
+  # Compilers print the useful lines first (`e:` / `error`) and Gradle buries
+  # them under stack traces, so keep the error lines *and* the tail.
   {
-    printf '**%s failed**\n\n```\n' "$LABEL"
+    printf '**%s failed**\n\n' "$LABEL"
+    printf '```\n'
+    grep -E "^(e: |error(\[[A-Z0-9]+\])?:|FAILED|panicked|assertion|\s*--> )" "$LOG" 2>/dev/null \
+      | head -60 | sed 's/```/` ` `/g'
+    printf '\n```\n\n```\n'
     tail -c "$LIMIT" "$LOG" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' | sed 's/```/` ` `/g'
     printf '\n```\n'
   } > "$BODY_FILE"

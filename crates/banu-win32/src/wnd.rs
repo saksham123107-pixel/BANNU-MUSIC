@@ -157,7 +157,7 @@ pub fn run(data_root: std::path::PathBuf) -> Result<(), u32> {
         let wc = WndClassExW {
             size: std::mem::size_of::<WndClassExW>() as u32,
             style: CS_HREDRAW | CS_VREDRAW,
-            wnd_proc: wnd_proc as usize,
+            wnd_proc: wnd_proc as *const () as usize,
             cls_extra: 0,
             wnd_extra: 0,
             instance,
