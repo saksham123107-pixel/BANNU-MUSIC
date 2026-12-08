@@ -123,9 +123,19 @@ jobs:
       # downloaded with any GitHub client, even when blob storage is blocked.
       - name: Build debug APK
         run: |
-          set -o pipefail
           mkdir -p build-logs
-          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee build-logs/android.log
+          # First thing in the log: proof of what actually landed on the Kotlin
+          # compile classpath, so a "everything is unresolved" failure is
+          # diagnosable from the report alone.
+          {
+            echo "--- java ---";        java -version 2>&1 | head -3
+            echo "--- gradle ---";      gradle --version 2>&1 | grep -E "^Gradle|^Kotlin|^JVM"
+            echo "--- compile classpath ---"
+            gradle --no-daemon -q :app:dependencies --configuration debugCompileClasspath 2>&1 \
+              | grep -E "compose|media3|kotlinx|core-ktx|activity|lifecycle|FAILED" | head -40
+          } > build-logs/android.log 2>&1 || true
+          set -o pipefail
+          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee -a build-logs/android.log
           STATUS=${PIPESTATUS[0]}
           if [ "$STATUS" -ne 0 ]; then
             bash ../scripts/report-ci.sh build-logs/android.log "Android · assembleDebug"
