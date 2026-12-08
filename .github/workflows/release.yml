@@ -65,12 +65,24 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
 
+      # Same build the CI job proves on every push; the log lands on the commit
+      # if it fails, so a tag build is just as diagnosable.
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: |
+          mkdir -p build-logs
+          set -o pipefail
+          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee build-logs/android.log
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            bash ../scripts/report-ci.sh build-logs/android.log "Release · assembleDebug"
+            exit "$STATUS"
+          fi
 
       - name: Rename APK
         run: |
