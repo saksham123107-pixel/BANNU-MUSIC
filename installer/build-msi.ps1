@@ -15,6 +15,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# MSI requires "x.x.x[.x]" with integers 0..65534 — reject anything else early
+# with a clear message instead of letting candle fail on a cryptic CNDL0108.
+if ($Version -notmatch '^\d+(\.\d+){1,3}$') {
+    throw "Version '$Version' is not a valid MSI version (expected x.x.x, e.g. 0.3.0)"
+}
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Split-Path -Parent $here
 
