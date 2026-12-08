@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BANU MUSIC — Windows installer (WiX v3).
+
+  Installs the app the way a normal Windows program installs:
+    * banu.exe + data\ + media\ into Program Files\BANU MUSIC
+    * Start-menu and desktop shortcuts, Add/Remove Programs entry with an icon
+    * the Microsoft Edge **WebView2 Evergreen runtime**, if it is missing
+
+  WebView2 is a hard prerequisite for the webview UI: without it the app falls
+  back to its native renderer. It ships as a separate Microsoft component (not
+  ours to redistribute inside the MSI), so the installer runs Microsoft's own
+  bootstrapper, which needs a connection the first time and is a no-op after.
+
+  Build: candle.exe banu.wxs && light.exe -ext WixUtilExtension banu.wxs
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+
+  <Product Id="*"
+           Name="BANU MUSIC"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="BANU MUSIC"
+           UpgradeCode="7C1B9E52-4E2A-4E1B-9C1D-5B7E2F6A8D31">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Platform="x64"
+             Description="BANU MUSIC — music app for Windows"
+             Comments="Its own window, its own audio. Nothing opens in a browser." />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of BANU MUSIC is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Windows Installer 5.0 (Win7 SP1+) / Win10+ -->
+    <Condition Message="BANU MUSIC needs Windows 10 or newer.">
+      <![CDATA[Installed OR (VersionNT >= 603)]]>
+    </Condition>
+
+    <!-- Add/Remove Programs entry -->
+    <Icon Id="BanuIcon" SourceFile="$(var.PayloadDir)\banu.exe" />
+    <Property Id="ARPPRODUCTICON" Value="BanuIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/saksham123107-pixel/BANNU-MUSIC" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- ── files ─────────────────────────────────────────────────────── -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="BANU MUSIC">
+          <Component Id="MainExecutable" Guid="*" Win64="yes">
+            <File Id="BanuExe"
+                  Source="$(var.PayloadDir)\banu.exe"
+                  KeyPath="yes">
+              <!-- Let the installer replace a running app instead of failing. -->
+              <util:CloseApplication Id="CloseBanu" Target="banu.exe" CloseMessage="no" RebootPrompt="no" />
+            </File>
+          </Component>
+
+          <Directory Id="DataFolder" Name="data">
+            <Component Id="CatalogJson" Guid="*" Win64="yes">
+              <File Id="CatalogJsonFile" Source="$(var.PayloadDir)\data\catalog.json" KeyPath="yes" />
+            </Component>
+            <Component Id="GenreDemoJson" Guid="*" Win64="yes">
+              <File Id="GenreDemoJsonFile" Source="$(var.PayloadDir)\data\genre_demo.json" KeyPath="yes" />
+            </Component>
+          </Directory>
+
+          <Directory Id="MediaFolder" Name="media">
+            <Directory Id="DemoMediaFolder" Name="demo">
+              <Component Id="DemoAudio" Guid="*" Win64="yes" DiskId="2">
+                <File Id="Demo01" Source="$(var.PayloadDir)\media\demo\demo01.wav" KeyPath="yes" />
+                <File Id="Demo02" Source="$(var.PayloadDir)\media\demo\demo02.wav" />
+                <File Id="Demo03" Source="$(var.PayloadDir)\media\demo\demo03.wav" />
+                <File Id="Demo04" Source="$(var.PayloadDir)\media\demo\demo04.wav" />
+                <File Id="Demo05" Source="$(var.PayloadDir)\media\demo\demo05.wav" />
+                <File Id="Demo06" Source="$(var.PayloadDir)\media\demo\demo06.wav" />
+                <File Id="Demo07" Source="$(var.PayloadDir)\media\demo\demo07.wav" />
+                <File Id="Demo08" Source="$(var.PayloadDir)\media\demo\demo08.wav" />
+                <File Id="Demo09" Source="$(var.PayloadDir)\media\demo\demo09.wav" />
+                <File Id="Demo10" Source="$(var.PayloadDir)\media\demo\demo10.wav" />
+                <File Id="Demo11" Source="$(var.PayloadDir)\media\demo\demo11.wav" />
+                <File Id="Demo12" Source="$(var.PayloadDir)\media\demo\demo12.wav" />
+              </Component>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="AppMenuFolder" Name="BANU MUSIC">
+          <Component Id="StartMenuShortcut" Guid="*" Win64="yes">
+            <Shortcut Id="StartMenuLink"
+                      Name="BANU MUSIC"
+                      Description="Music app — its own window, its own audio"
+                      Target="[INSTALLFOLDER]banu.exe"
+                      WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\BANUMUSIC\Installed" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+
+      <Directory Id="DesktopFolder">
+        <Component Id="DesktopShortcut" Guid="*" Win64="yes">
+          <Shortcut Id="DesktopLink"
+                    Name="BANU MUSIC"
+                    Description="Music app — its own window, its own audio"
+                    Target="[INSTALLFOLDER]banu.exe"
+                    WorkingDirectory="INSTALLFOLDER" />
+          <RegistryValue Root="HKCU" Key="Software\BANUMUSIC\Installed" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+
+    <Feature Id="MainFeature" Title="BANU MUSIC" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="CatalogJson" />
+      <ComponentRef Id="GenreDemoJson" />
+      <ComponentRef Id="DemoAudio" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <!-- ── WebView2 runtime ──────────────────────────────────────────
+         Detected by the Evergreen runtime's own registration key. If absent,
+         Microsoft's bootstrapper is downloaded and run silently. It is a
+         no-op when the runtime is already present (which is the case on
+         Windows 11 and on updated Windows 10). -->
+    <Property Id="WEBVIEW2_RUNTIME">
+      <RegistrySearch Id="WebView2Machine"
+                      Root="HKLM"
+                      Key="SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                      Name="pv"
+                      Type="raw" />
+    </Property>
+    <Property Id="WEBVIEW2_RUNTIME_USER">
+      <RegistrySearch Id="WebView2User"
+                      Root="HKCU"
+                      Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                      Name="pv"
+                      Type="raw" />
+    </Property>
+
+    <CustomAction Id="InstallWebView2"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore"
+                  Script="jscript"
+                  BinaryKey="WebView2Script"
+                  DllEntry="InstallWebView2" />
+    <CustomAction Id="MarkWebView2Attempted"
+                  Property="WEBVIEW2_ATTEMPTED"
+                  Value="1" />
+
+    <Binary Id="WebView2Script" SourceFile="$(var.ScriptDir)\install-webview2.js" />
+
+    <InstallExecuteSequence>
+      <!-- Only when neither machine-wide nor per-user runtime was found. -->
+      <Custom Action="InstallWebView2"
+              After="InstallFiles"
+              Condition="NOT WEBVIEW2_RUNTIME AND NOT WEBVIEW2_RUNTIME_USER AND NOT Installed" />
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

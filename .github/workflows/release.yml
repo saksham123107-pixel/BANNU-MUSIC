@@ -45,10 +45,22 @@ jobs:
           & (Join-Path $out "banu.exe") --selftest
           Compress-Archive -Path $out -DestinationPath BANU-MUSIC-windows.zip
 
+      # A real installer, not just a zip: Program Files, shortcuts, and the
+      # WebView2 runtime installed when the machine does not have it.
+      - name: Build the MSI installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          if (-not $version) { $version = "0.0.0" }
+          ./installer/build-msi.ps1 -PayloadDir dist/BANU-MUSIC-windows -Version $version -Out dist/BANU-MUSIC.msi
+          Get-FileHash dist/BANU-MUSIC.msi -Algorithm SHA256 | Format-List
+
       - uses: actions/upload-artifact@v4
         with:
           name: BANU-MUSIC-windows
-          path: BANU-MUSIC-windows.zip
+          path: |
+            BANU-MUSIC-windows.zip
+            dist/BANU-MUSIC.msi
           if-no-files-found: error
 
   # ─────────────── Android phone: APK ───────────────

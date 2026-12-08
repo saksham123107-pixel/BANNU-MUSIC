@@ -124,6 +124,7 @@ mod winmm {
     const WAVE_FORMAT_PCM: u16 = 1;
     const WHDR_DONE: u32 = 0x0000_0001;
     const WHDR_PREPARED: u32 = 0x0000_0002;
+    const WHDR_INQUEUE: u32 = 0x0000_0010;
     const MMSYSERR_NOERROR: u32 = 0;
 
     #[repr(C)]
@@ -183,6 +184,9 @@ mod winmm {
         headers: Vec<Box<WaveHdr>>,
         chunks: Vec<Box<[i16; CHUNK]>>,
         queued: usize,
+        /// Last WinMM error code (0 = fine). Surfaced in the UI so a silent
+        /// machine says why instead of just not playing.
+        pub last_error: u32,
     }
 
     impl Player {
@@ -198,6 +202,7 @@ mod winmm {
                 headers: Vec::new(),
                 chunks: Vec::new(),
                 queued: 0,
+                last_error: 0,
             };
             player.open_device();
             player
@@ -225,10 +230,12 @@ mod winmm {
                 )
             };
             if rc != MMSYSERR_NOERROR {
+                self.last_error = rc;
                 return;
             }
             self.hwo = handle;
             self.ready = true;
+            self.last_error = 0;
 
             unsafe {
                 timeBeginPeriod(1);
@@ -313,12 +320,22 @@ mod winmm {
                 self.pos += 1;
             }
             let hdr = &mut self.headers[index];
-            hdr.flags = 0;
+            // Keep WHDR_PREPARED: waveOutWrite rejects a header whose prepare
+            // flag was cleared (MMSYSERR_INVALPARAM) and then plays nothing —
+            // which is silence with every other layer looking healthy. Only the
+            // WHDR_DONE / WHDR_INQUEUE bits may be cleared here.
+            hdr.flags &= WHDR_PREPARED;
+            hdr.bytes_recorded = 0;
             hdr.buffer_length = (CHUNK * 2) as u32;
-            unsafe {
-                waveOutWrite(self.hwo, hdr.as_mut(), std::mem::size_of::<WaveHdr>() as u32);
+            let rc = unsafe {
+                waveOutWrite(self.hwo, hdr.as_mut(), std::mem::size_of::<WaveHdr>() as u32)
+            };
+            if rc == MMSYSERR_NOERROR {
+                self.queued += 1;
+            } else {
+                // Do not spin: a refused write means the device is not ready.
+                self.last_error = rc;
             }
-            self.queued += 1;
         }
 
         /// Called from the UI timer: refill finished buffers, detect track end.
