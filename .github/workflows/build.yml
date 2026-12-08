@@ -323,14 +323,35 @@ jobs:
           path: artifacts
       - name: List artifacts
         run: find artifacts -type f -printf '%p %s bytes\n'
+      - name: Collect release files
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          # Artifacts arrive nested (artifacts/<artifact-name>/...); flatten them.
+          find artifacts -type f \( -name '*.msi' -o -name '*setup.exe' -o -name '*.zip' -o -name '*.apk' \) \
+            -exec mv -v {} release/ \;
+          echo "--- release contents ---"
+          ls -la release
+          echo "--- checksums ---"
+          ( cd release && sha256sum * | tee SHA256SUMS.txt )
+
+      # The built-in GITHUB_TOKEN can only create a Release when the calling
+      # workflow declares `contents: write`, which it does not (builds should
+      # not have repo write access). A dedicated token secret is used instead.
       - name: Create release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A dedicated token (if configured) wins; otherwise the job's own
+          # GITHUB_TOKEN is used, which works because this job requests
+          # `contents: write` below.
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "BANNU MUSIC $TAG" \
-            --notes "Desktop (Windows x64) and Android builds of BANNU MUSIC, built from $GITHUB_SHA." \
-            $(find artifacts -type f \( -name '*.msi' -o -name '*setup.exe' -o -name '*.zip' -o -name '*.apk' \) | tr '\n' ' ')
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "BANNU MUSIC $TAG" \
+              --notes "Windows x64 (MSI, NSIS installer, portable zip) and Android APKs, built from $GITHUB_SHA. \`SHA256SUMS.txt\` lists the checksums."
+          fi

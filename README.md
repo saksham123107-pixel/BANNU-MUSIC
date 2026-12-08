@@ -91,6 +91,7 @@ Actions`):
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
 | `ANDROID_KEY_ALIAS` | Key alias inside the keystore |
 | `ANDROID_KEY_PASSWORD` | Key password |
+| `RELEASE_TOKEN` | A fine-grained personal access token with `Contents: Read and write` on this repository, used to publish tagged builds as Releases |
 
 Without them the APK is built unsigned (installable after allowing unknown sources).
 Windows installers are unsigned; sign them with `signtool` and your own certificate if
