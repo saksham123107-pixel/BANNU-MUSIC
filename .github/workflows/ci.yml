@@ -142,6 +142,23 @@ jobs:
             exit "$STATUS"
           fi
 
+      # A short, always-posted digest: if the long report is rate-limited or
+      # truncated, the head of the log (versions + resolved classpath) still
+      # lands on the commit where any client can read it.
+      - name: Post build digest
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head -40 build-logs/android.log > build-logs/head.txt 2>/dev/null || true
+          {
+            printf '**Android · assembleDebug digest**\n\n```\n'
+            head -c 6000 build-logs/head.txt
+            printf '\n```\n'
+          } > build-logs/digest.md
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
+            -F body=@build-logs/digest.md || echo "digest post failed"
+
       - name: Upload gradle log (on failure)
         if: failure()
         uses: actions/upload-artifact@v4
