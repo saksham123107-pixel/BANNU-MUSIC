@@ -267,15 +267,34 @@ jobs:
 
       - name: Collect APKs
         run: |
+          set -euo pipefail
           mkdir -p out
-          find src-tauri/gen/android -name '*.apk' -exec cp -v {} out/ \;
+          # Tauri/Gradle write to app/build/outputs/apk/<abi>/release/; copy and
+          # normalise the names so the release assets are predictable.
+          found=0
+          while IFS= read -r apk; do
+            abi=$(basename "$(dirname "$(dirname "$apk")")")
+            cp -v "$apk" "out/BANNU-MUSIC-${abi}.apk"
+            found=$((found+1))
+          done < <(find src-tauri/gen/android -name '*.apk' -type f)
+          echo "APKs collected: $found"
           ls -la out
+          if [ "$found" -eq 0 ]; then
+            echo "::error::No APK was produced — check the Gradle output above"
+            exit 1
+          fi
+          # One archive as well, so a single download gets every ABI.
+          cd out && zip -9 ../BANNU-MUSIC-android-apks.zip *.apk && cd ..
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
         with:
           name: BANNU-MUSIC-android
-          path: out/*.apk
+          path: |
+            out/BANNU-MUSIC-android-apks.zip
+            out/BANNU-MUSIC-*.apk
           if-no-files-found: error
+          retention-days: 30
 
       - name: Upload Android logs on failure
         if: failure()
