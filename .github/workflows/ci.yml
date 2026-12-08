@@ -133,7 +133,7 @@ jobs:
             > build-logs/classpath.log 2>&1 || true
           {
             echo "=== plain evaluation markers ==="
-            gradle --no-daemon --no-build-cache --no-configuration-cache :app:banuProbe 2>&1 | grep -E "BANU:|not found|What went wrong|error:" | head -12
+            gradle --no-daemon --no-build-cache --no-configuration-cache :app:banuProbe 2>&1 | grep -E "BANU:|not found|What went wrong|error:|\* Try|line" | head -20
             echo "=== build.gradle.kts seen on the runner ==="
             sha256sum app/build.gradle.kts
             wc -l app/build.gradle.kts

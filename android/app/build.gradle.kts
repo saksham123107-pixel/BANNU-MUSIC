@@ -6,6 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+println("BANU: before android{}")
 android {
     namespace = "music.banu"
     compileSdk = 35
@@ -42,6 +43,7 @@ android {
         jvmTarget = "17"
     }
 
+    println("BANU: in android{}, before buildFeatures")
     buildFeatures {
         compose = true
     }
@@ -56,6 +58,7 @@ android {
     }
 }
 
+println("BANU: before bundleAppData")
 /**
  * Copy data/catalog.json → assets/catalog.json and media/demo/*.wav →
  * assets/demo/ so the phone app plays offline with no server.
@@ -68,6 +71,7 @@ val bundleAppData by tasks.registering(Copy::class) {
 
 tasks.named("preBuild") { dependsOn(bundleAppData) }
 
+println("BANU: before dependencies{}")
 dependencies {
     extra["banuDepsBlockRan"] = true
     implementation("androidx.core:core-ktx:1.15.0")
