@@ -3,9 +3,10 @@
 Kotlin + Jetpack Compose + Media3/ExoPlayer. A real Gradle project in
 `android/` — CI builds the APK on every push.
 
-The app is **fully offline**: `data/catalog.json` and `media/demo/*.wav` are
-copied into the APK's assets at build time (a `Copy` task in
-`app/build.gradle.kts`), so there is no server to run and nothing to configure.
+The app is **fully offline**: the asset source set points straight at the repo's
+`data/` and `media/` folders (`app/build.gradle.kts`), so `catalog.json` and
+`demo/*.wav` are packaged into the APK with no server to run and nothing to
+configure.
 
 ```
 android/
@@ -43,6 +44,7 @@ Or straight from CI: **Actions → CI → Android phone · APK** → download
 ```
 data/catalog.json  →  assets/catalog.json   (parsed at start-up, ~5 ms)
 media/demo/*.wav   →  assets/demo/*.wav     (played straight from the APK)
+data/ + media/ are Android asset source dirs — the APK reads them directly.
 ```
 
 Likes, playlists, history and the queue live in `SharedPreferences` — the phone
