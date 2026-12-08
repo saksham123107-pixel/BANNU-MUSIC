@@ -72,6 +72,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 The APK is built by CI on every push (**Actions → CI → Android phone · APK**).
+It is offline too: the catalogue and the demo audio ship inside the APK, and
+likes, playlists and the queue are stored on the device — no account, no server.
 
 ## Shared engine
 
@@ -104,12 +106,13 @@ our hit-test to `waveOutWrite`.
 * **Search**: `HashMap<token, Vec<track>>` with prefix expansion; a keystroke
   touches a few posting lists, not 303 tracks.
 
-The engine still answers the same API in-process, and those measurements stand:
+The engine calls behind those screens are plain function calls (no HTTP), and
+they stay that fast:
 
 ```
-GET /api/home              p50 1.44 ms   p95 2.37 ms
-GET /api/search?q=neon     p50 0.67 ms   p95 1.02 ms
-GET /api/album/al001       p50 0.35 ms   p95 0.53 ms
+home()                 p50 1.44 ms   p95 2.37 ms
+search("neon")         p50 0.67 ms   p95 1.02 ms
+album("al001")         p50 0.35 ms   p95 0.53 ms
 ```
 
 ## Tests
@@ -128,8 +131,11 @@ CI (`.github/workflows/ci.yml`):
 * **Android phone · APK** — debug APK with JDK 17 + Android SDK 35.
 * **Engine** — `cargo test -p banu-core -p banu-app` on Linux (fast feedback).
 
-`.github/workflows/release.yml` publishes `BANU-MUSIC-windows.zip` (banu.exe +
-media + data + docs) and the APK on `v*` tags.
+Every failing CI step also posts its own log back onto the commit
+(`scripts/ci-run.sh` → `scripts/report-ci.sh`), so a red build is readable
+without downloading anything. `.github/workflows/release.yml` publishes
+`BANU-MUSIC-windows.zip` (banu.exe + media + data + docs) and the APK on `v*`
+tags.
 
 ## About the catalogue
 
