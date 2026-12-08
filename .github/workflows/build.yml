@@ -183,12 +183,18 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0 ndk;26.1.10909125"
-      - name: Verify SDK components
+      # Tauri resolves the NDK from NDK_HOME; on these runners the variable is
+      # not exported by the SDK action, so it is derived explicitly.
+      - name: Resolve Android NDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
-          sdkmanager --list_installed | head -20 || true
-          ls "$ANDROID_HOME/ndk" || true
+          set -euo pipefail
+          NDK_DIR=$(ls -d "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$NDK_DIR" ]; then echo "::error::No NDK under $ANDROID_HOME/ndk"; exit 1; fi
+          echo "Using NDK: $NDK_DIR"
+          test -f "$NDK_DIR/source.properties" || { echo "::error::NDK looks incomplete"; exit 1; }
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
@@ -262,9 +268,6 @@ jobs:
           PY
 
       - name: Build release APKs
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
         run: |
           set -o pipefail
           npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64 2>&1 | tee android-build-arm64.log
