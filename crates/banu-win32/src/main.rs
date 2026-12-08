@@ -9,6 +9,20 @@
 //! catalog, paints every screen, clicks real controls, decodes a song and
 //! prints a pass/fail report.
 
+// Win32 interop names (HDC, HWND, ...), the wide GDI surface and a few
+// deliberately-exported helpers do not fit clippy's style lints; everything
+// else in this crate is linted normally by `cargo clippy --workspace`.
+#![allow(
+    clippy::upper_case_acronyms,
+    clippy::too_many_arguments,
+    clippy::vec_box,
+    clippy::type_complexity,
+    clippy::manual_is_multiple_of,
+    clippy::needless_range_loop,
+    dead_code
+)]
+#![allow(non_snake_case)]
+
 mod app;
 mod audio;
 mod gdi;
