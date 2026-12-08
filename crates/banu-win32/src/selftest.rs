@@ -146,18 +146,18 @@ pub fn run(data_root: std::path::PathBuf) -> Report {
 
     // ── search by typing ──
     app.dispatch(crate::app::Action::View(View::Search));
-    for ch in "love".chars() {
+    for ch in "neon".chars() {
         app.dispatch(crate::app::Action::Type(ch as u32));
     }
     let search = frame(&mut app);
     report.ok(
         "search finds matches",
         !app.search_ids.is_empty(),
-        format!("{} results for \"love\"", app.search_ids.len()),
+        format!("{} results for \"neon\"", app.search_ids.len()),
     );
     report.ok(
         "search screen paints",
-        search.texts.iter().any(|t| t.to_lowercase().contains("love")),
+        search.texts.iter().any(|t| t.to_lowercase().contains("neon")),
         "query echoed in the box",
     );
     report.frames.push(search);

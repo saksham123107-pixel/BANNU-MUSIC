@@ -226,7 +226,7 @@ impl Catalog {
                 (a, score + bonus)
             })
             .collect();
-        out.sort_by(|a, b| b.1.cmp(&a.1));
+        out.sort_by_key(|a| std::cmp::Reverse(a.1));
         out.into_iter().take(limit).map(|(a, _)| a).collect()
     }
 
@@ -245,7 +245,7 @@ impl Catalog {
 
     pub fn top_tracks(&self, limit: usize) -> Vec<&Track> {
         let mut v: Vec<&Track> = self.tracks.iter().collect();
-        v.sort_unstable_by(|a, b| b.popularity.cmp(&a.popularity));
+        v.sort_unstable_by_key(|a| std::cmp::Reverse(a.popularity));
         v.truncate(limit);
         v
     }
@@ -253,7 +253,7 @@ impl Catalog {
     pub fn tracks_by_genre(&self, genre: &str, limit: usize) -> Vec<&Track> {
         let g = norm(genre);
         let mut v: Vec<&Track> = self.tracks.iter().filter(|t| norm(&t.genre) == g).collect();
-        v.sort_unstable_by(|a, b| b.popularity.cmp(&a.popularity));
+        v.sort_unstable_by_key(|a| std::cmp::Reverse(a.popularity));
         v.truncate(limit);
         v
     }
@@ -262,14 +262,14 @@ impl Catalog {
         let l = norm(lang);
         let mut v: Vec<&Track> =
             self.tracks.iter().filter(|t| norm(&t.language) == l).collect();
-        v.sort_unstable_by(|a, b| b.popularity.cmp(&a.popularity));
+        v.sort_unstable_by_key(|a| std::cmp::Reverse(a.popularity));
         v.truncate(limit);
         v
     }
 
     pub fn tracks_for_artist(&self, artist_id: &str) -> Vec<&Track> {
         let mut v: Vec<&Track> = self.tracks.iter().filter(|t| t.artist_id == artist_id).collect();
-        v.sort_unstable_by(|a, b| b.popularity.cmp(&a.popularity));
+        v.sort_unstable_by_key(|a| std::cmp::Reverse(a.popularity));
         v
     }
 
@@ -304,7 +304,7 @@ impl Catalog {
                 (t, score + (h % 25))
             })
             .collect();
-        v.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+        v.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
         v.into_iter().take(limit).map(|(t, _)| t).collect()
     }
 

@@ -202,12 +202,10 @@ impl Library {
                     }
                 }
                 let mut genres = HashMap::new();
-                if let Some(g) = u.get("genres") {
-                    if let util::Json::Obj(kv) = g {
-                        for (k, v) in kv {
-                            if let Some(n) = v.u64() {
-                                genres.insert(k.clone(), n);
-                            }
+                if let Some(util::Json::Obj(kv)) = u.get("genres") {
+                    for (k, v) in kv {
+                        if let Some(n) = v.u64() {
+                            genres.insert(k.clone(), n);
                         }
                     }
                 }
@@ -250,21 +248,17 @@ impl Library {
                 inner.playlists.insert(id, pl);
             }
         }
-        if let Some(plays) = json.get("plays") {
-            if let util::Json::Obj(kv) = plays {
-                for (k, v) in kv {
-                    if let Some(n) = v.u64() {
-                        inner.plays.insert(k.clone(), n);
-                    }
+        if let Some(util::Json::Obj(kv)) = json.get("plays") {
+            for (k, v) in kv {
+                if let Some(n) = v.u64() {
+                    inner.plays.insert(k.clone(), n);
                 }
             }
         }
-        if let Some(up) = json.get("userPlays") {
-            if let util::Json::Obj(kv) = up {
-                for (k, v) in kv {
-                    if let Some(n) = v.u64() {
-                        inner.user_plays.insert(k.clone(), n);
-                    }
+        if let Some(util::Json::Obj(kv)) = json.get("userPlays") {
+            for (k, v) in kv {
+                if let Some(n) = v.u64() {
+                    inner.user_plays.insert(k.clone(), n);
                 }
             }
         }
@@ -453,7 +447,7 @@ impl Library {
         let inner = self.read_locked();
         let Some(u) = inner.users.get(user) else { return Vec::new() };
         let mut v: Vec<(String, u64)> = u.genres.iter().map(|(k, v)| (k.clone(), *v)).collect();
-        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v.sort_by_key(|a| std::cmp::Reverse(a.1));
         v.truncate(limit);
         v
     }

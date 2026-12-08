@@ -250,7 +250,7 @@ impl App {
         let albums_json = self.albums_json(albums);
         let artists = {
             let mut a: Vec<&Artist> = self.catalog.artists.iter().collect();
-            a.sort_unstable_by(|x, y| y.monthly_listeners.cmp(&x.monthly_listeners));
+            a.sort_unstable_by_key(|x| std::cmp::Reverse(x.monthly_listeners));
             a.truncate(16);
             a
         };
@@ -294,7 +294,7 @@ impl App {
                 (t, score + fnv1a(&format!("{}{}{}", t.id, salt, day)) % 60)
             })
             .collect();
-        v.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+        v.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
         v.into_iter().take(n).map(|(t, _)| t).collect()
     }
 
