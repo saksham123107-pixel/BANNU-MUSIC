@@ -1,3 +1,4 @@
+println("BANU: app build script evaluation START")
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -106,3 +107,4 @@ tasks.register("banuProbe") {
         println("BANU probe: gradleVersion=${project.gradle.gradleVersion}")
     }
 }
+println("BANU: app build script evaluation END")
