@@ -47,6 +47,14 @@ jobs:
 
       # A real installer, not just a zip: Program Files, shortcuts, and the
       # WebView2 runtime installed when the machine does not have it.
+      # WiX v3 provides candle.exe/light.exe. The dotnet "wix" tool is v4+ and
+      # only ships wix.exe, so it cannot build a v3 .wxs.
+      - name: Install WiX v3
+        shell: pwsh
+        run: |
+          choco install wixtoolset --yes --no-progress
+          Get-Command candle.exe, light.exe | Select-Object -ExpandProperty Source
+
       # Log to the workspace and post the failure onto the commit: raw Actions
       # logs are not fetchable everywhere (that is how the first MSI attempt
       # failed invisibly).
@@ -66,8 +74,10 @@ jobs:
           } catch {
             "MSI BUILD FAILED: $_" | Tee-Object -FilePath dist/logs/msi.log -Append
             $body = "**Release · MSI build failed**`n`n``````" + (Get-Content dist/logs/msi.log -Raw) + "`n``````"
-            $body | Out-File -Encoding utf8 dist/logs/msi.md
-            gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@dist/logs/msi.md
+            # Write without a BOM: the API rejects the JSON otherwise.
+            $md = Join-Path (Get-Location) "dist/logs/msi.md"
+            [System.IO.File]::WriteAllText($md, $body, (New-Object System.Text.UTF8Encoding($false)))
+            gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@"$md"
             throw
           }
 

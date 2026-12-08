@@ -27,15 +27,11 @@ foreach ($needed in @("data\catalog.json", "data\genre_demo.json", "media\demo\d
     }
 }
 
-# WiX v3 via dotnet tool (no chocolatey, no machine-wide install needed).
-if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
-    dotnet tool install --global wix --version 3.14.1 2>$null | Out-Null
-    $toolPath = Join-Path $env:USERPROFILE ".dotnet\tools"
-    $env:PATH = "$toolPath;$env:PATH"
-}
+# WiX v3 (candle/light) must be on PATH. Note: the "wix" dotnet tool is WiX v4+
+# and ships a single `wix.exe`, *not* candle/light — it cannot build this file.
 foreach ($exe in @("candle.exe", "light.exe")) {
     if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) {
-        throw "$exe not found. Install WiX v3: dotnet tool install --global wix --version 3.14.1"
+        throw "$exe not found on PATH. Install the WiX v3 toolset (choco install wixtoolset -y) or use the release workflow, which does it for you."
     }
 }
 
