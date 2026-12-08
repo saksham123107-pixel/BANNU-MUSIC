@@ -28,7 +28,22 @@ pub async fn search(state: State<'_, AppState>, query: String, limit: Option<usi
         });
     }
     // The aggregator holds no lock across await points.
-    Ok(state.agg().search(&q, limit.unwrap_or(50)).await)
+    let mut results = state.agg().search(&q, limit.unwrap_or(50)).await;
+
+    // Local files answer in SQLite, not over the network, so they are merged
+    // here: your own library should appear in a global search too. They are
+    // full-playback and offline, so they lead the list.
+    let local = state.db.search_local(&q, 20);
+    if !local.is_empty() {
+        let mut merged = local;
+        let seen: std::collections::HashSet<String> = merged.iter().map(|t| t.id.clone()).collect();
+        merged.extend(results.tracks.into_iter().filter(|t| !seen.contains(&t.id)));
+        results.tracks = merged;
+        if !results.providers_ok.iter().any(|p| p == "local") {
+            results.providers_ok.push("local".into());
+        }
+    }
+    Ok(results)
 }
 
 #[tauri::command]
