@@ -120,9 +120,19 @@ pub fn http_client() -> reqwest::Client {
 /// payload is an error.
 pub fn deezer_error(value: &serde_json::Value) -> Option<ProviderError> {
     let err = value.get("error")?;
+    // Deezer's quota response has type "Exception" and the real cause in
+    // `message` ("Quota limit exceeded"), with code 4. Checking only `type`
+    // would misclassify rate limiting as a fatal API error and skip the
+    // backoff, so all three fields are inspected.
     let kind = err.get("type").and_then(|v| v.as_str()).unwrap_or("");
     let msg = err.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
-    if kind.contains("Quota") || kind.contains("quota") {
+    let code = err.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
+    let lowered = format!("{kind} {msg}").to_lowercase();
+    let is_quota = code == 4
+        || lowered.contains("quota")
+        || lowered.contains("limit exceeded")
+        || lowered.contains("too many requests");
+    if is_quota {
         Some(ProviderError::RateLimited { retry_after_ms: 1_500 })
     } else {
         Some(ProviderError::Api(format!("{kind}: {msg}")))
@@ -140,6 +150,12 @@ mod tests {
             Some(ProviderError::RateLimited { .. }) => {}
             other => panic!("expected rate limit, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn hard_api_errors_are_not_treated_as_rate_limits() {
+        let v = serde_json::json!({ "error": { "type": "DataException", "message": "no data", "code": 800 } });
+        assert!(matches!(deezer_error(&v), Some(ProviderError::Api(_))));
     }
 
     #[test]
