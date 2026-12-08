@@ -68,8 +68,10 @@ pub fn load_wav(path: &std::path::Path) -> Option<Song> {
 
     let data = data?;
     let mut mono: Vec<i16> = data
-        .chunks_exact(2)
-        .map(|c| i16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| i16::from_le_bytes(*c))
         .collect();
     if channels > 1 {
         let ch = channels as usize;
