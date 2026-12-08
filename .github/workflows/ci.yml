@@ -28,8 +28,6 @@ jobs:
   rust:
     name: Rust
     runs-on: ubuntu-22.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -63,23 +61,6 @@ jobs:
           set -o pipefail
           cargo test --all-targets 2>&1 | tee test.log
 
-      # Artifact/log download is blocked in the authoring sandbox, so failure
-      # output is committed to a throwaway branch instead — then readable here
-      # via the GitHub API, which is an error-reporting path, nothing more.
-      - name: Publish failure diagnostics
-        if: failure()
-        working-directory: src-tauri
-        run: |
-          if [ ! -s test.log ]; then echo "no test.log"; exit 0; fi
-          git config user.name "bannu-ci"
-          git config user.email "ci@bannu.invalid"
-          cp test.log /tmp/test.log
-          git checkout --orphan "ci-log-${GITHUB_RUN_ID}" 2>/dev/null || true
-          git rm -r --cached . >/dev/null 2>&1 || true
-          cp /tmp/test.log ./test.log
-          git add -f test.log
-          git commit -qm "rust test output for run ${GITHUB_RUN_ID}"
-          git push -f origin "HEAD:refs/heads/ci-log-${GITHUB_RUN_ID}"
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
         continue-on-error: true

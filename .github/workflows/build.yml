@@ -26,9 +26,6 @@ env:
   # Keep the build honest: fail on warnings that indicate real problems.
   RUSTFLAGS: "-D warnings"
 
-permissions:
-  contents: write
-
 jobs:
   # ── fast gate: does the code even compile/test? ─────────────────────────
   check:
@@ -314,32 +311,14 @@ jobs:
             android-build-*.log
           if-no-files-found: ignore
 
-      # Diagnostics path (same reasoning as the Rust job in ci.yml): CI logs are
-      # not downloadable from the authoring environment, so a failing Android
-      # build publishes its own log to a throwaway branch.
-      - name: Publish Android diagnostics
-        if: failure()
-        run: |
-          set -o pipefail
-          ls -la > /tmp/ls.txt 2>&1 || true
-          { echo "=== APK search ==="; find src-tauri/gen/android -name '*.apk' 2>/dev/null;
-            echo "=== outputs tree ==="; find src-tauri/gen/android -path '*outputs*' -maxdepth 8 2>/dev/null | head -40;
-            echo "=== ls ==="; cat /tmp/ls.txt; } > android-diag.log
-          git config user.name "bannu-ci"
-          git config user.email "ci@bannu.invalid"
-          git checkout --orphan "ci-log-${GITHUB_RUN_ID}" 2>/dev/null || true
-          git rm -r --cached . >/dev/null 2>&1 || true
-          cp android-build-arm64.log android-diag.log . 2>/dev/null || true
-          git add -f android-build-arm64.log android-diag.log 2>/dev/null || true
-          git commit -qm "android diagnostics for run ${GITHUB_RUN_ID}" || true
-          git push -f origin "HEAD:refs/heads/ci-log-${GITHUB_RUN_ID}"
-
   # ── publish a GitHub Release on tags ────────────────────────────────────
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [windows, android]
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     permissions:
       contents: write
     steps:
