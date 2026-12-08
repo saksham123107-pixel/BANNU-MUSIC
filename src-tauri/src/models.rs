@@ -92,9 +92,10 @@ impl Track {
     }
 
     /// Fuzzy identity used for duplicate detection across providers:
-    /// normalised title + primary artist, no punctuation, no "feat." tails.
+    /// normalised title + primary artist, with "feat." credits removed from
+    /// both, punctuation stripped and case folded.
     pub fn match_key(&self) -> String {
-        format!("{}|{}", normalise(&self.title), primary_artist(&self.artist))
+        format!("{}|{}", strip_feature_credit(&self.title), primary_artist(&self.artist))
     }
 }
 
@@ -200,6 +201,33 @@ pub fn normalise(s: &str) -> String {
     out.trim().to_string()
 }
 
+/// Remove a featured-artist tail and bracketed qualifiers from a title:
+/// "Get Lucky (feat. Pharrell)" → "get lucky", "Song - Remastered" → "song".
+pub fn strip_feature_credit(title: &str) -> String {
+    let mut base = title.to_string();
+    if let Some(idx) = base.to_lowercase().find("(feat") {
+        base.truncate(idx);
+    }
+    if let Some(idx) = base.to_lowercase().find("(ft.") {
+        base.truncate(idx);
+    }
+    if let Some(idx) = base.to_lowercase().find(" feat. ") {
+        base.truncate(idx);
+    }
+    if let Some(idx) = base.to_lowercase().find(" ft. ") {
+        base.truncate(idx);
+    }
+    // Drop a trailing "- Remastered 2011"-style suffix, which providers append
+    // inconsistently to otherwise identical songs.
+    if let Some((head, tail)) = base.rsplit_once(" - ") {
+        let t = tail.to_lowercase();
+        if t.contains("remaster") || t.contains("version") || t.contains("live") || t.contains("edit") {
+            base = head.to_string();
+        }
+    }
+    normalise(&base)
+}
+
 /// The first credited artist: "A feat. B", "A & B", "A, B" → "a".
 pub fn primary_artist(artist: &str) -> String {
     let cut = artist
@@ -227,6 +255,13 @@ mod tests {
         let mut b = Track::new("itunes", "2", "get lucky");
         b.artist = "Daft Punk feat. Pharrell".into();
         assert_eq!(a.match_key(), b.match_key());
+    }
+
+    #[test]
+    fn title_qualifiers_are_ignored_when_matching() {
+        assert_eq!(strip_feature_credit("Get Lucky (feat. Pharrell Williams)"), "get lucky");
+        assert_eq!(strip_feature_credit("Song - Remastered 2011"), "song");
+        assert_eq!(strip_feature_credit("Tum Hi Ho"), "tum hi ho");
     }
 
     #[test]
