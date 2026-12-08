@@ -135,8 +135,8 @@ jobs:
             echo "=== plain evaluation markers ==="
             gradle --no-daemon --no-build-cache --no-configuration-cache :app:banuProbe > build-logs/raw-probe.log 2>&1 || true
             grep -nE "BANU:|Exception|Caused|Task with name|preBuild|Copy|What went wrong" build-logs/raw-probe.log | head -25
-            echo "--- raw ---"
-            head -40 build-logs/raw-probe.log
+            echo "--- raw (all) ---"
+            cat build-logs/raw-probe.log
             echo "=== build.gradle.kts seen on the runner ==="
             sha256sum app/build.gradle.kts
             wc -l app/build.gradle.kts
