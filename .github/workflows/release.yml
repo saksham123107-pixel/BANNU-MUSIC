@@ -84,25 +84,15 @@ jobs:
             Get-FileHash dist/BANU-MUSIC.msi -Algorithm SHA256 | Format-List
           } catch {
             "MSI BUILD FAILED: $_" | Tee-Object -FilePath dist/logs/msi.log -Append
-            $body = "**Release · MSI build failed**`n`n``````" + (Get-Content dist/logs/msi.log -Raw) + "`n``````"
-            # Write without a BOM: the API rejects the JSON otherwise.
-            $md = Join-Path (Get-Location) "dist/logs/msi.md"
-            [System.IO.File]::WriteAllText($md, $body, (New-Object System.Text.UTF8Encoding($false)))
-            gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@"$md"
             throw
           }
 
-      - name: Post MSI log digest
+      # Reuse the same chunked, battle-tested reporter the CI workflow uses;
+      # PowerShell quoting around backtick fences proved unreliable.
+      - name: Post MSI log to the commit
         if: always()
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if (-not (Test-Path dist/logs/msi.log)) { return }
-          $body = "**Release · MSI log (digest)**`n`n``````" + (Get-Content dist/logs/msi.log -Raw) + "`n``````"
-          $md = Join-Path (Get-Location) "dist/logs/digest.md"
-          [System.IO.File]::WriteAllText($md, $body, (New-Object System.Text.UTF8Encoding($false)))
-          gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@"$md"
+        shell: bash
+        run: bash scripts/report-ci.sh dist/logs/msi.log "Release · MSI"
 
       - name: Upload MSI build log (on failure)
         if: failure()
