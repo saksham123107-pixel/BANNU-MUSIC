@@ -131,7 +131,17 @@ jobs:
           } > build-logs/android.log 2>&1 || true
           gradle --no-daemon -q :app:dependencies --configuration debugCompileClasspath \
             > build-logs/classpath.log 2>&1 || true
-          gradle --no-daemon -q :app:banuProbe > build-logs/probe.log 2>&1 || true
+          {
+            echo "=== build.gradle.kts seen on the runner ==="
+            sha256sum app/build.gradle.kts
+            wc -l app/build.gradle.kts
+            tail -16 app/build.gradle.kts
+            echo "=== project dir / tasks ==="
+            gradle --no-daemon -q :app:properties 2>&1 | grep -E "^projectDir|^buildFile|^rootDir" | head -5
+            gradle --no-daemon -q :app:tasks --all 2>&1 | grep -iE "banuProbe|BUILD" | head -5
+            echo "=== probe ==="
+            gradle --no-daemon :app:banuProbe 2>&1 | grep -E "BANU probe|not found|error" | head -10
+          } > build-logs/probe.log 2>&1 || true
           set -o pipefail
           gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee -a build-logs/android.log
           STATUS=${PIPESTATUS[0]}
