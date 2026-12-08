@@ -48,10 +48,10 @@
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLFOLDER" Name="BANU MUSIC">
           <Component Id="MainExecutable" Guid="*" Win64="yes">
-            <File Id="BanuExe" Source="$(var.PayloadDir)\banu.exe" KeyPath="yes">
-              <!-- Let an upgrade replace a running app instead of failing. -->
-              <util:CloseApplication Id="CloseBanu" Target="banu.exe" CloseMessage="no" RebootPrompt="no" />
-            </File>
+            <File Id="BanuExe" Source="$(var.PayloadDir)\banu.exe" KeyPath="yes" />
+            <!-- Let an upgrade replace a running app instead of failing.
+                 In WiX v3 this is a Component child, not a File child. -->
+            <util:CloseApplication Id="CloseBanu" Target="banu.exe" CloseMessage="no" RebootPrompt="no" />
           </Component>
 
           <Directory Id="DataFolder" Name="data">
