@@ -88,6 +88,18 @@ jobs:
             throw
           }
 
+      - name: Post MSI log digest
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (-not (Test-Path dist/logs/msi.log)) { return }
+          $body = "**Release · MSI log (digest)**`n`n``````" + (Get-Content dist/logs/msi.log -Raw) + "`n``````"
+          $md = Join-Path (Get-Location) "dist/logs/digest.md"
+          [System.IO.File]::WriteAllText($md, $body, (New-Object System.Text.UTF8Encoding($false)))
+          gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@"$md"
+
       - name: Upload MSI build log (on failure)
         if: failure()
         uses: actions/upload-artifact@v4
