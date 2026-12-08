@@ -38,10 +38,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - name: System dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config libssl-dev
+      # The Tauri context macro embeds the built frontend, so it must exist
+      # before any cargo command runs.
+      - run: npm ci
+      - run: npx vite build
       # Formatting is reported, not enforced: the agent sandbox has no Rust
       # toolchain, so a human or the next run applies it.
       - name: Check formatting

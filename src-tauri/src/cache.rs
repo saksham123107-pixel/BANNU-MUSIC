@@ -164,12 +164,20 @@ pub fn lyrics_for(track: &Track) -> Option<String> {
 fn lyrics_from_file(path: &Path) -> Option<String> {
     use lofty::file::TaggedFileExt;
     use lofty::probe::Probe;
-    use lofty::tag::Accessor;
+    use lofty::tag::ItemKey;
 
     let tagged = Probe::open(path).ok()?.read().ok()?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
-    // `lyrics()` is available on the tag accessor for ID3v2/USLT and Vorbis.
-    tag.lyrics().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
+    // Lyric items are not exposed through an accessor method in loft 0.21; the
+    // raw tag item carries them (ID3v2 USLT, Vorbis LYRICS/UNSYNCEDLYRICS, MP4
+    // ©lyr). `ItemKey::Lyrics` matches all of those.
+    let text = tag.get_string(&ItemKey::Lyrics)?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 #[cfg(test)]

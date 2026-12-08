@@ -8,7 +8,7 @@ use crate::providers::local::{Local, AUDIO_EXTS};
 use crate::state::AppState;
 use serde::Serialize;
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{Manager, State};
 
 // ────────────────────────────── search / browse ──────────────────────────
 
@@ -353,7 +353,7 @@ pub async fn scan_folder(
     let removed = state.db.prune_missing_local();
     state
         .db
-        .set_setting("last_scan", &crate::db_now())
+        .set_setting("last_scan", &crate::db::db_now())
         .ok();
 
     Ok(ScanReport {

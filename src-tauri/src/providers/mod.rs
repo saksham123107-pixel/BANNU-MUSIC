@@ -5,6 +5,11 @@
 //! *asynchronous but not generic*: `async fn` in traits is stable since Rust
 //! 1.75, which keeps the implementations readable.
 
+pub mod audius;
+pub mod deezer;
+pub mod itunes;
+pub mod local;
+
 use crate::models::{Album, Artist, Playlist, Track};
 use std::future::Future;
 use std::pin::Pin;

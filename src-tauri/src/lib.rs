@@ -58,12 +58,7 @@ pub fn run() {
                 let _ = app.asset_protocol_scope().allow_directory(&folder, true);
             }
 
-            let state = AppState {
-                db,
-                aggregator: std::sync::RwLock::new(aggregator::Aggregator::new(Vec::new())),
-                cache_dir: cache_dir.clone(),
-                data_dir,
-            };
+            let state = AppState::new(db, cache_dir.clone(), data_dir);
             // Hand the state to Tauri first, then build providers from settings
             // via the managed handle (avoids using a moved value).
             app.manage(state);
