@@ -131,6 +131,7 @@ jobs:
           } > build-logs/android.log 2>&1 || true
           gradle --no-daemon -q :app:dependencies --configuration debugCompileClasspath \
             > build-logs/classpath.log 2>&1 || true
+          gradle --no-daemon -q :app:banuProbe > build-logs/probe.log 2>&1 || true
           set -o pipefail
           gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee -a build-logs/android.log
           STATUS=${PIPESTATUS[0]}
@@ -153,7 +154,9 @@ jobs:
             head -c 3000 build-logs/android.log 2>/dev/null
             echo
             echo '--- resolved debugCompileClasspath ---'
-            head -c 9000 build-logs/classpath.log 2>/dev/null
+            head -c 4000 build-logs/classpath.log 2>/dev/null
+            echo '--- probe ---'
+            head -c 4000 build-logs/probe.log 2>/dev/null
             echo
             echo '```'
           } > build-logs/digest.md

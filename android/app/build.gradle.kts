@@ -68,6 +68,7 @@ val bundleAppData by tasks.registering(Copy::class) {
 tasks.named("preBuild") { dependsOn(bundleAppData) }
 
 dependencies {
+    extra["banuDepsBlockRan"] = true
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
@@ -89,4 +90,19 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+/**
+ * CI probe: prints whether the dependencies block ran and what Gradle actually
+ * put on the debug compile classpath. `gradle :app:banuProbe` — nothing else.
+ */
+tasks.register("banuProbe") {
+    doLast {
+        println("BANU probe: depsBlockRan=${project.findProperty("banuDepsBlockRan")}")
+        println("BANU probe: buildFile=${project.buildFile}")
+        val cfg = project.configurations.getByName("debugCompileClasspath")
+        println("BANU probe: declared=${cfg.dependencies.map { "${it.group}:${it.name}:${it.version}" }}")
+        println("BANU probe: files=${cfg.files.size}")
+        println("BANU probe: gradleVersion=${project.gradle.gradleVersion}")
+    }
 }
