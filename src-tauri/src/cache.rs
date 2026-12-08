@@ -22,10 +22,9 @@ pub struct CachedPreview {
     pub cached_at: i64,
 }
 
-/// Download a preview clip into the cache directory. Refuses anything that is
-/// not explicitly a preview or a local file, so the cache can never be used as
-/// a way around licensing.
-pub async fn cache_preview(track: &Track, cache_dir: &Path) -> Result<PathBuf, String> {
+/// The licensing rule, expressed once and testable without any I/O:
+/// only previews and local files may be persisted.
+pub fn check_downloadable(track: &Track) -> Result<(), String> {
     use crate::models::AudioKind;
 
     if track.audio == AudioKind::Unavailable {
@@ -40,6 +39,24 @@ pub async fn cache_preview(track: &Track, cache_dir: &Path) -> Result<PathBuf, S
                 .into(),
         );
     }
+    if track.provider == "local" {
+        if track.local_path.is_none() {
+            return Err("Local track has no path".into());
+        }
+        return Ok(());
+    }
+    match track.stream_url.as_deref() {
+        Some(url) if !url.is_empty() => Ok(()),
+        _ => Err("This track has no direct audio URL to cache".into()),
+    }
+}
+
+/// Download a preview clip into the cache directory. Refuses anything that is
+/// not explicitly a preview or a local file, so the cache can never be used as
+/// a way around licensing.
+pub async fn cache_preview(track: &Track, cache_dir: &Path) -> Result<PathBuf, String> {
+    check_downloadable(track)?;
+
     if track.provider == "local" {
         // Already on disk; nothing to download.
         return track
@@ -160,43 +177,52 @@ mod tests {
     use super::*;
     use crate::models::AudioKind;
 
+    fn preview_track(provider: &str, audio: AudioKind) -> Track {
+        let mut t = Track::new(provider, "1", "Song");
+        t.audio = audio;
+        t.stream_url = Some("https://example.invalid/a.mp3".into());
+        t
+    }
+
     #[test]
-    fn full_remote_tracks_are_refused() {
-        let mut t = Track::new("audius", "1", "Song");
-        t.audio = AudioKind::Full;
-        t.stream_url = Some("https://x/y".into());
-        let dir = std::env::temp_dir();
-        let err = futures_block(cache_preview(&t, &dir)).unwrap_err();
-        assert!(err.contains("streamed"), "got: {err}");
+    fn full_remote_tracks_cannot_be_downloaded() {
+        let t = preview_track("audius", AudioKind::Full);
+        let err = check_downloadable(&t).unwrap_err();
+        assert!(err.contains("streaming only"), "got: {err}");
+    }
+
+    #[test]
+    fn previews_can_be_downloaded() {
+        assert!(check_downloadable(&preview_track("deezer", AudioKind::Preview)).is_ok());
+        assert!(check_downloadable(&preview_track("itunes", AudioKind::Preview)).is_ok());
     }
 
     #[test]
     fn unavailable_tracks_are_refused() {
-        let t = Track::new("deezer", "2", "Song");
-        let dir = std::env::temp_dir();
-        assert!(futures_block(cache_preview(&t, &dir)).is_err());
+        let t = preview_track("deezer", AudioKind::Unavailable);
+        assert!(check_downloadable(&t).is_err());
     }
 
     #[test]
-    fn safe_name_strips_separators() {
-        assert_eq!(safe_name("deezer:12/34"), "deezer_12_34");
+    fn local_files_need_no_download() {
+        let mut t = preview_track("local", AudioKind::Full);
+        t.local_path = Some("/music/a.mp3".into());
+        assert!(check_downloadable(&t).is_ok());
     }
 
-    /// Minimal block_on so these tests need no extra dependency.
-    fn futures_block<F: std::future::Future>(fut: F) -> F::Output {
-        use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
-        fn noop(_: *const ()) {}
-        fn clone(_: *const ()) -> RawWaker {
-            RawWaker::new(std::ptr::null(), &VTABLE)
-        }
-        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
-        let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) };
-        let mut cx = Context::from_waker(&waker);
-        let mut fut = Box::pin(fut);
-        loop {
-            if let Poll::Ready(v) = fut.as_mut().poll(&mut cx) {
-                return v;
-            }
-        }
+    #[test]
+    fn cache_file_names_are_safe() {
+        assert_eq!(safe_name("deezer:12/34"), "deezer_12_34");
+        assert!(!safe_name("audius:a/../b").contains('/'));
+    }
+
+    #[test]
+    fn cache_size_of_missing_dir_is_zero() {
+        assert_eq!(cache_size(std::path::Path::new("/nonexistent/bannu")), 0);
+    }
+
+    #[test]
+    fn remote_tracks_have_no_embedded_lyrics() {
+        assert!(lyrics_for(&preview_track("deezer", AudioKind::Preview)).is_none());
     }
 }

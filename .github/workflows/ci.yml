@@ -46,8 +46,21 @@ jobs:
         working-directory: src-tauri
         continue-on-error: true
         run: cargo fmt --all -- --check
-      - run: cargo test --all-targets
+      - name: cargo test
+        id: tests
         working-directory: src-tauri
+        run: |
+          set -o pipefail
+          cargo test --all-targets 2>&1 | tee test.log
+
+      - name: Post test output on failure
+        if: failure()
+        working-directory: src-tauri
+        run: |
+          echo "### Rust failure output" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -80 test.log >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
         continue-on-error: true
