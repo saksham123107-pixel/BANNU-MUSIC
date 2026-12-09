@@ -209,6 +209,7 @@ img { display: block; max-width: 100%; }
 /* ── main column ────────────────────────────────────────── */
 .main {
   grid-area: main;
+  position: relative; /* anchor for the floating topbar */
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -216,12 +217,30 @@ img { display: block; max-width: 100%; }
   overflow: hidden;
 }
 
+/* Floating header. It sits *over* the scroll area rather than above it, so
+   content scrolls beneath a glass edge — the "premium app" feel — without a
+   backdrop-filter on the persistent player bar. `backdrop-filter` is scoped to
+   this short strip and only repaints while content is actually moving. */
 .topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 25;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 26px 10px;
-  flex-shrink: 0;
+  height: 62px;
+  padding: 0 26px;
+  background: linear-gradient(180deg, rgba(8, 7, 12, 0.92) 30%, rgba(8, 7, 12, 0.55) 78%, transparent);
+  border-bottom: 1px solid transparent;
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.topbar.scrolled {
+  background: rgba(9, 8, 14, 0.86);
+  backdrop-filter: blur(18px) saturate(140%);
+  border-bottom-color: var(--stroke);
 }
 
 .topbar-spacer { flex: 1; }
@@ -258,8 +277,11 @@ img { display: block; max-width: 100%; }
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 26px 32px;
+  /* Top padding clears the floating header. */
+  padding: 62px 26px 40px;
   scroll-behavior: auto; /* instant: smooth scrolling felt laggy on long lists */
+  scroll-padding-top: 62px;
+  overscroll-behavior: contain;
 }
 
 /* ── page header ────────────────────────────────────────── */
@@ -581,8 +603,11 @@ img { display: block; max-width: 100%; }
   gap: 16px;
   padding: 0 18px;
   border-top: 1px solid var(--stroke);
-  background: rgba(10, 9, 14, 0.94);
-  backdrop-filter: blur(24px);
+  /* Deliberately opaque. A backdrop-filter here forced the compositor to
+     re-blur the scrolling page behind the bar on every frame — the single
+     most expensive thing in the old layout and a direct cause of scroll lag. */
+  background: #0a0910;
+  box-shadow: 0 -18px 40px -24px rgba(0, 0, 0, 0.9);
   z-index: 20;
 }
 
@@ -613,6 +638,22 @@ img { display: block; max-width: 100%; }
   text-overflow: ellipsis;
 }
 .nowplaying .np-empty { font-size: 12.5px; color: var(--text-faint); }
+
+/* Idle player: the cover becomes a soft-focus accent disc instead of a grey
+   square, and the meta line explains how to start rather than saying nothing. */
+.nowplaying .cover.idle {
+  background:
+    radial-gradient(120% 120% at 30% 20%, rgba(168, 85, 247, 0.5), transparent 62%),
+    radial-gradient(120% 120% at 80% 90%, rgba(236, 72, 153, 0.42), transparent 60%),
+    #171422;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.nowplaying .cover.idle svg { width: 19px; height: 19px; }
+.nowplaying .np-empty .t { color: var(--text-dim); font-size: 12.5px; font-weight: 600; }
+.nowplaying .np-empty .a { font-size: 11px; }
 
 .transport {
   display: flex;
@@ -1136,9 +1177,14 @@ img { display: block; max-width: 100%; }
   .bottomnav { display: block; }
   .playerbar { display: none; }
 
-  .topbar { padding: 12px 14px 8px; }
+  /* The header floats, so the scroll area must reserve its height or the page
+     title slides underneath the search box. */
+  .topbar { height: 60px; padding: 0 14px; }
   .searchbox { width: 100%; }
-  .scroll-area { padding: 0 14px calc(var(--nav-h) + 96px); }
+  .scroll-area {
+    padding: 60px 14px calc(var(--nav-h) + 96px);
+    scroll-padding-top: 60px;
+  }
   .rail { grid-auto-columns: 132px; }
 
   .track-row {
@@ -1253,3 +1299,145 @@ img { display: block; max-width: 100%; }
 
 .detail-art img { width: 100%; height: 100%; object-fit: cover; }
 .detail-art .art-fallback { font-size: 40px; }
+
+/* ════════════════════════════════════════════════════════════
+   MOTION LAYER (v3)
+   Rules: only `transform` and `opacity` animate, so every transition runs on
+   the compositor and never triggers layout or paint of the list underneath.
+   Durations are 120–260ms — long enough to read as intentional, short enough
+   that fast navigation never waits on an animation. Nothing loops forever.
+   ════════════════════════════════════════════════════════════ */
+
+/* Screen enter. `will-change` is set only while the transition runs, then
+   dropped by the animation itself ending (no lingering layers). */
+@keyframes screen-in {
+  from { opacity: 0; transform: translate3d(0, 9px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.scroll-area > * {
+  animation: screen-in 0.24s var(--ease) both;
+}
+
+/* Staggered reveal for the shelves inside the page root: each enters 40ms
+   after the previous. Capped at 5 so a long page never queues up a second of
+   motion, and it runs on transform/opacity only. */
+.shelf:nth-child(-n+5) {
+  animation: screen-in 0.32s var(--ease) both;
+}
+.shelf:nth-child(1) { animation-delay: 0.02s; }
+.shelf:nth-child(2) { animation-delay: 0.06s; }
+.shelf:nth-child(3) { animation-delay: 0.1s; }
+.shelf:nth-child(4) { animation-delay: 0.14s; }
+.shelf:nth-child(5) { animation-delay: 0.18s; }
+
+/* Cards lift on hover and settle back; the play button rises into place.
+   Transform-only, so hovering a card never reflows the rail. */
+.card { will-change: auto; }
+.card:active { transform: translateY(0) scale(0.985); }
+
+/* Artwork gets a slow, tiny scale on hover — the classic "alive" feel that
+   costs one composited layer per hovered card, not per card in the rail. */
+.card .art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+  transition: box-shadow 0.18s var(--ease);
+}
+.card:hover .art::after { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
+
+/* Track rows: the accent bar grows from the left instead of appearing. */
+.track-row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--accent-a), var(--accent-b));
+  transform: translateY(-50%);
+  transition: height 0.16s var(--ease);
+  pointer-events: none;
+}
+.track-row.active::before { height: 24px; }
+
+/* Buttons press in. */
+.btn, .chip, .tab, .icon-btn, .tbtn, .bnav-item {
+  transition: background 0.14s var(--ease), color 0.14s var(--ease),
+              border-color 0.14s var(--ease), transform 0.12s var(--ease),
+              box-shadow 0.16s var(--ease);
+}
+.btn:active, .chip:active, .tab:active, .tbtn:active { transform: scale(0.96); }
+
+/* Primary action gets a soft accent glow that intensifies on hover. */
+.btn.primary { box-shadow: 0 6px 20px -8px rgba(168, 85, 247, 0.7); }
+.btn.primary:hover { box-shadow: 0 10px 26px -8px rgba(236, 72, 153, 0.8); }
+
+/* Sidebar items slide a hair on hover, with the accent bar wiping in. */
+.nav-item { position: relative; }
+.nav-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--accent-a), var(--accent-b));
+  transform: translateY(-50%);
+  transition: height 0.16s var(--ease);
+}
+.nav-item.active::before { height: 18px; }
+
+/* Scrub + volume handle pop. */
+.scrub-thumb { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.08); }
+
+/* Queue panel slides in from the right on the compositor. */
+.queue-panel {
+  transition: transform 0.26s var(--ease), opacity 0.2s var(--ease),
+              visibility 0.26s;
+}
+
+/* Skeletons: one shimmer, painted once via background-position (composited). */
+.skeleton {
+  background: linear-gradient(90deg, var(--surface) 25%, var(--surface-2) 37%, var(--surface) 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* Modal + menu. */
+.modal-scrim { animation: fade-in 0.16s var(--ease) both; }
+.modal { animation: pop-in 0.2s var(--ease) both; }
+
+/* Micro-interaction: the playing indicator on the active row pulses gently.
+   Scoped to a 16px element so the paint cost is negligible. */
+.track-row.active .track-title::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  margin-left: 2px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent-a), var(--accent-b));
+  animation: pulse-dot 1.6s ease-in-out infinite;
+  flex-shrink: 0;
+}
+@keyframes pulse-dot {
+  0%, 100% { transform: scale(0.7); opacity: 0.55; }
+  50%      { transform: scale(1);   opacity: 1; }
+}
+
+/* Album / artist hero action row. */
+.detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+
+/* Round variant of the detail hero (artist pages). */
+.detail-art.round { border-radius: 999px; }

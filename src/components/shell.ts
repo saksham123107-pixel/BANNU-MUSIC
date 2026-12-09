@@ -173,6 +173,7 @@ export class Shell {
   }
 
   setRoute(route: string): void {
+    const changed = this.currentRoute !== route;
     this.currentRoute = route;
     this.sidebar.querySelectorAll<HTMLElement>(".nav-item").forEach((el) => {
       el.classList.toggle("active", el.dataset.route === route);
@@ -181,11 +182,24 @@ export class Shell {
       el.classList.toggle("active", el.dataset.route === route);
     });
     if (route !== "search") this.searchInput.value = "";
+    // New screen starts at the top; stale scroll positions on a fresh page are
+    // disorienting and also leave the glass header in the wrong state.
+    if (changed) {
+      this.scrollArea.scrollTop = 0;
+      this.topbar.classList.remove("scrolled");
+    }
   }
 
   mount(root: HTMLElement): void {
     root.innerHTML = "";
     const main = h("main", { class: "main" });
+    this.scrollArea.addEventListener(
+      "scroll",
+      () => {
+        this.topbar.classList.toggle("scrolled", this.scrollArea.scrollTop > 8);
+      },
+      { passive: true },
+    );
     main.append(this.topbar, this.scrollArea);
     root.append(this.sidebar, main, this.bottomnav, this.playerbar, this.miniplayer);
     document.body.append(this.fullplayer, this.queuePanel);
@@ -555,15 +569,16 @@ export class Shell {
         );
         p.cover.title = `${track.title} — ${track.artist}`;
       } else {
-        p.cover.replaceChildren(
-          Object.assign(document.createElement("div"), {
-            className: "art-fallback",
-            textContent: "♪",
-            style: "display:grid;place-items:center;height:100%;color:#4b4657;font-size:18px",
+        p.cover.classList.add("idle");
+        p.cover.replaceChildren(Object.assign(document.createElement("span"), { innerHTML: icon("music", 19) }));
+        p.meta.replaceChildren(
+          Object.assign(h("div", { class: "np-empty" }), {
+            innerHTML:
+              '<div class="t">Nothing playing</div><div class="a">Pick a song to start listening</div>',
           }),
         );
-        p.meta.replaceChildren(h("div", { class: "np-empty", text: "Nothing playing" }));
       }
+      if (track) p.cover.classList.remove("idle");
       this.syncFullPlayer(snap);
       this.syncMiniPlayer(snap);
     }

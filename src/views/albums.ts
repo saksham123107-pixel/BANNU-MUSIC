@@ -1,9 +1,11 @@
 import { api } from "../lib/ipc";
 import { artworkEl, escapeHtml, h } from "../lib/dom";
-import { emptyState, errorState, loadingState, skeletonRows } from "../components/ui";
+import { emptyState, errorState, loadingState, skeletonRows, toast } from "../components/ui";
 import { TrackList } from "../components/tracklist";
 import { albumCard, pageHead } from "./helpers";
 import { artworkFallback, initials } from "../lib/format";
+import { icon } from "../lib/icons";
+import { player } from "../core/player";
 import type { RouteContext } from "../router";
 
 export async function albumsView(ctx: RouteContext): Promise<HTMLElement> {
@@ -67,6 +69,34 @@ async function albumDetail(ctx: RouteContext, albumId: string): Promise<HTMLElem
     info.innerHTML = `<div class="eyebrow">Album</div>
       <h1 style="margin:6px 0 8px">${escapeHtml(album.title)}</h1>
       <p style="margin:0">${escapeHtml(album.artist)}${album.year ? ` · ${album.year}` : ""} · ${tracks.length} tracks</p>`;
+    // An album page that cannot start the album is a dead end — play and
+    // shuffle belong here, not only inside the track list.
+    const actions = h("div", { class: "detail-actions" });
+    const playAll = h("button", { class: "btn primary" });
+    playAll.innerHTML = `${icon("play", 15)}<span>Play album</span>`;
+    playAll.addEventListener("click", () => {
+      const playable = tracks.filter((t) => t.audio !== "unavailable");
+      if (playable.length === 0) {
+        toast("Nothing on this album is streamable right now", "error");
+        return;
+      }
+      player.setShuffle(false);
+      void player.playTrack(playable[0], playable);
+    });
+    const shuffleAll = h("button", { class: "btn" });
+    shuffleAll.innerHTML = `${icon("shuffle", 15)}<span>Shuffle</span>`;
+    shuffleAll.addEventListener("click", () => {
+      const playable = tracks.filter((t) => t.audio !== "unavailable");
+      if (playable.length === 0) {
+        toast("Nothing on this album is streamable right now", "error");
+        return;
+      }
+      player.setShuffle(true);
+      void player.playTrack(playable[Math.floor(Math.random() * playable.length)], playable);
+    });
+    if (tracks.length > 0) actions.append(playAll, shuffleAll);
+    info.append(actions);
+
     head.append(art, info);
     body.append(head);
 

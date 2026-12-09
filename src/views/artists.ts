@@ -1,10 +1,13 @@
 import { api } from "../lib/ipc";
-import { escapeHtml, h } from "../lib/dom";
-import { emptyState, loadingState, errorState, skeletonRows } from "../components/ui";
+import { artworkEl, escapeHtml, h } from "../lib/dom";
+import { emptyState, loadingState, errorState, skeletonRows, toast } from "../components/ui";
 import { TrackList } from "../components/tracklist";
 import { artistCard, pageHead } from "./helpers";
 import type { RouteContext } from "../router";
 import type { Artist } from "../lib/types";
+import { artworkFallback, initials } from "../lib/format";
+import { icon } from "../lib/icons";
+import { player } from "../core/player";
 
 /** Artists index (from a discovery search) or a single artist page. */
 export async function artistsView(ctx: RouteContext): Promise<HTMLElement> {
@@ -57,13 +60,39 @@ async function artistDetail(ctx: RouteContext, artistId: string): Promise<HTMLEl
     const name = tracks[0]?.artist ?? "Artist";
     body.replaceChildren();
     const head = h("div", { class: "page-head", style: "display:flex;align-items:flex-end;gap:22px;flex-wrap:wrap" });
-    const art = h("div", {
-      style: "width:150px;height:150px;border-radius:50%;flex-shrink:0;background:linear-gradient(135deg,#4c1d95,#be185d);display:grid;place-items:center;font-size:42px;font-weight:800;box-shadow:0 30px 60px -30px #000",
-    });
-    art.textContent = name.slice(0, 1).toUpperCase();
+    const art = h("div", { class: "detail-art round" });
+    art.append(
+      artworkEl(null, `${name} photo`, artworkFallback({ title: name, artist: "" }), initials(name)),
+    );
     const info = h("div", {});
     info.innerHTML = `<div class="eyebrow">Artist</div><h1 style="margin:6px 0 8px">${escapeHtml(name)}</h1>
       <p style="margin:0">${tracks.length} tracks available · ${tracks.filter((t) => t.audio === "full").length} full songs</p>`;
+    const actions = h("div", { class: "detail-actions" });
+    const playAll = h("button", { class: "btn primary" });
+    playAll.innerHTML = `${icon("play", 15)}<span>Play artist</span>`;
+    playAll.addEventListener("click", () => {
+      const playable = tracks.filter((t) => t.audio !== "unavailable");
+      if (playable.length === 0) {
+        toast("Nothing by this artist is streamable right now", "error");
+        return;
+      }
+      player.setShuffle(false);
+      void player.playTrack(playable[0], playable);
+    });
+    const shuffleAll = h("button", { class: "btn" });
+    shuffleAll.innerHTML = `${icon("shuffle", 15)}<span>Shuffle</span>`;
+    shuffleAll.addEventListener("click", () => {
+      const playable = tracks.filter((t) => t.audio !== "unavailable");
+      if (playable.length === 0) {
+        toast("Nothing by this artist is streamable right now", "error");
+        return;
+      }
+      player.setShuffle(true);
+      void player.playTrack(playable[Math.floor(Math.random() * playable.length)], playable);
+    });
+    if (tracks.length > 0) actions.append(playAll, shuffleAll);
+    info.append(actions);
+
     head.append(art, info);
     body.append(head);
 
