@@ -1,5 +1,5 @@
 import { api } from "../lib/ipc";
-import { h } from "../lib/dom";
+import { escapeHtml, h } from "../lib/dom";
 import { emptyState, errorState, loadingState } from "../components/ui";
 import { TrackList } from "../components/tracklist";
 import { pageHead } from "./helpers";
@@ -14,7 +14,7 @@ export async function libraryView(ctx: RouteContext): Promise<HTMLElement> {
     pageHead("Your music", "Music library", "Everything you own and everything you saved, in one place."),
   );
 
-  const tiles = h("div", { class: "grid cards", style: "margin-bottom:30px" });
+  const tiles = h("div", { class: "grid tiles", style: "margin-bottom:30px" });
   const entries: Array<{ label: string; icon: string; route: string; hint: string }> = [
     { label: "Liked songs", icon: "heart", route: "liked", hint: "Hearted tracks" },
     { label: "Playlists", icon: "list", route: "playlists", hint: "Collections you built" },
@@ -26,10 +26,10 @@ export async function libraryView(ctx: RouteContext): Promise<HTMLElement> {
     { label: "New releases", icon: "sparkles", route: "new", hint: "Fresh this year" },
   ];
   for (const e of entries) {
-    const tile = h("button", { class: "card", style: "min-height:112px;display:flex;flex-direction:column;justify-content:center;gap:4px" });
-    tile.innerHTML = `<span style="color:var(--violet-bright)">${icon(e.icon, 26)}</span>
-      <span class="title" style="margin-top:8px">${e.label}</span>
-      <span class="meta">${e.hint}</span>`;
+    const tile = h("button", { class: "card tile" });
+    tile.innerHTML = `<span class="tile-icon">${icon(e.icon, 18)}</span>
+      <span class="title">${escapeHtml(e.label)}</span>
+      <span class="meta">${escapeHtml(e.hint)}</span>`;
     tile.addEventListener("click", () => ctx.navigate(e.route));
     tiles.append(tile);
   }

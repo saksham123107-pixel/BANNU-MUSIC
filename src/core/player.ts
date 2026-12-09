@@ -246,9 +246,23 @@ class Player {
     } catch (err) {
       this.loading = false;
       this.playing = false;
-      this.error = err instanceof Error ? err.message : String(err);
+      // Media element rejections read like "Failed to load because no supported
+      // source was found" — useless to a listener. Report it in their terms.
+      this.error = this.describePlaybackError(err);
       this.emit();
     }
+  }
+
+  /** Turns a raw media/network rejection into a sentence a listener can act on. */
+  private describePlaybackError(err: unknown): string {
+    const track = this.queue[this.index];
+    const name = track?.title ?? "this track";
+    const raw = err instanceof Error ? err.message : String(err);
+    if (/no supported source|not supported|MEDIA_ERR_SRC_NOT_SUPPORTED/i.test(raw)) {
+      return `Could not stream "${name}" — the source may be region-locked or offline`;
+    }
+    if (/abort/i.test(raw)) return `Playback of "${name}" was interrupted`;
+    return `Playback failed for "${name}"`;
   }
 
   /** Warm the next track's URL so pressing "next" starts immediately. */
@@ -308,8 +322,11 @@ class Player {
       try {
         await this.audio.play();
       } catch (err) {
-        this.error = err instanceof Error ? err.message : String(err);
-        this.emit();
+        // A pause/teardown in flight aborts play() — not worth reporting.
+        if (!(err instanceof Error) || !/abort/i.test(err.message)) {
+          this.error = this.describePlaybackError(err);
+          this.emit();
+        }
       }
     } else {
       this.audio.pause();

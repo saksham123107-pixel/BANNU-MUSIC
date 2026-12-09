@@ -59,6 +59,27 @@ full-screen player and a genre/language feed. Desktop uses a sidebar and a
 persistent player bar; mobile uses bottom navigation, a mini player and a
 touch-sized layout.
 
+### UI notes
+
+The interface is hand-written DOM over a small design system
+(`src/styles/app.css`, ~1.2k lines of custom properties and components); there
+is no CSS framework and no component runtime. Two rules matter for performance:
+
+- The player emits on every `timeupdate` (~4×/s). `shell.ts` therefore gates all
+  artwork and text mutation behind a track-signature check, and on ticks only
+  writes scrub/volume widths and the two time labels. Rebuilding the player
+  chrome per tick was the original source of playback jank.
+- Long lists use `content-visibility: auto` with a `contain-intrinsic-size`, and
+  scrolling is `scroll-behavior: auto` — smooth scrolling on a 300-row list is a
+  measurable frame-time cost for no benefit.
+
+View screens are code-split (`src/views/*.ts`), so only the visited route's
+markup ships.
+
+`src/dev/mock.ts` provides a fixture bridge for `npm run dev` in a plain browser
+(the Tauri IPC is absent there). It is imported behind `import.meta.env.DEV` and
+is stripped from production builds by Vite's dead-code elimination.
+
 ## Development
 
 Requirements: Node 22+, Rust (stable), and the platform prerequisites from the

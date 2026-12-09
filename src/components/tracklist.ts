@@ -123,7 +123,7 @@ export class TrackList {
       const bits: string[] = [];
       if (track.artist) bits.push(track.artist);
       if (this.opts.showAlbum && track.album) bits.push(track.album);
-      if (this.opts.showProvider) bits.push(providerLabel(track.provider));
+      if (this.opts.showProvider && track.provider !== "local") bits.push(providerLabel(track.provider));
       if (track.year) bits.push(String(track.year));
       sub.textContent = bits.join("  ·  ");
       text.append(titleRow, sub);
@@ -186,7 +186,10 @@ export class TrackList {
         actions.append(rm);
       }
 
-      row.append(num, main, tags, dur, actions);
+      // 4 grid children only (number, main, tags, duration); actions is an
+      // absolutely-positioned overlay so it can never wrap to a second row.
+      row.append(num, main, tags, dur);
+      row.append(actions);
       row.addEventListener("dblclick", () => {
         if (playable) void player.playTrack(track, this.opts.context);
       });

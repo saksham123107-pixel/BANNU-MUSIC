@@ -46,19 +46,28 @@ export function providerLabel(provider: string): string {
   }
 }
 
-/** Placeholder gradient per provider so a missing image still looks intentional. */
+/**
+ * Placeholder gradient when a provider has no artwork. Seeded from the whole
+ * title+artist string (a single first letter collided constantly and produced
+ * rows of identical blue tiles), and kept dark enough for white text on top.
+ */
+const PALETTES: ReadonlyArray<readonly [string, string]> = [
+  ["#4c1d95", "#831843"],
+  ["#1e3a8a", "#4c1d95"],
+  ["#7c2d12", "#831843"],
+  ["#134e4a", "#1e3a8a"],
+  ["#3b0764", "#9d174d"],
+  ["#164e63", "#5b21b6"],
+  ["#422006", "#7c2d12"],
+  ["#1e1b4b", "#0f766e"],
+];
+
 export function artworkFallback(track: Pick<Track, "title" | "artist">): string {
-  const seed = (track.artist || track.title || "?").charCodeAt(0) % 6;
-  const pairs = [
-    ["#7c3aed", "#db2777"],
-    ["#0ea5e9", "#7c3aed"],
-    ["#f59e0b", "#ef4444"],
-    ["#10b981", "#0ea5e9"],
-    ["#ec4899", "#8b5cf6"],
-    ["#6366f1", "#06b6d4"],
-  ];
-  const [a, b] = pairs[seed] ?? pairs[0];
-  return `linear-gradient(135deg, ${a}, ${b})`;
+  const seed = `${track.artist ?? ""}${track.title ?? ""}`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  const [a, b] = PALETTES[hash % PALETTES.length];
+  return `linear-gradient(140deg, ${a}, ${b})`;
 }
 
 export function initials(name: string): string {

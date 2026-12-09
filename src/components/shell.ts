@@ -1,7 +1,7 @@
 /** Application shell: navigation, the persistent player, full-screen player,
  * queue drawer, mobile mini-player and toasts. */
 import { player, type PlayerSnapshot } from "../core/player";
-import { h, escapeHtml, clamp } from "../lib/dom";
+import { h, clamp } from "../lib/dom";
 import { artworkFallback, formatTime } from "../lib/format";
 import { icon } from "../lib/icons";
 import { api } from "../lib/ipc";
@@ -66,7 +66,6 @@ export class Shell {
   private currentRoute = "home";
   private unsubscribe: (() => void) | null = null;
   private seekDragging = false;
-  private lastFullTrackId: string | null = null;
 
   constructor(private navigate: (route: string, param?: string) => void) {
     // ── sidebar ────────────────────────────────────────────────────────
@@ -76,24 +75,25 @@ export class Shell {
       <div class="brand-text"><strong>BANNU</strong><span>Music</span></div>`;
     this.sidebar.append(brand);
 
+    // The nav list scrolls on its own; Settings/About stay pinned at the bottom
+    // so they are reachable at any window height.
+    const navScroll = h("div", { class: "nav-scroll" });
     for (const group of DESKTOP_NAV) {
-      this.sidebar.append(h("div", { class: "nav-label", text: group.section }));
+      navScroll.append(h("div", { class: "nav-label", text: group.section }));
       for (const item of group.items) {
         const btn = h("button", { class: "nav-item", "data-route": item.id });
-        btn.innerHTML = `${icon(item.icon, 19)}<span>${item.label}</span>`;
+        btn.innerHTML = `${icon(item.icon, 18)}<span>${item.label}</span>`;
         btn.addEventListener("click", () => this.navigate(item.id));
-        this.sidebar.append(btn);
+        navScroll.append(btn);
       }
     }
+    this.sidebar.append(navScroll);
 
     const foot = h("div", { class: "sidebar-foot" });
     foot.append(
-      h("div", { style: "display:flex;gap:8px;flex-direction:column" },
-        this.settingsButton("Settings", "settings"),
-        this.settingsButton("About", "info"),
-      ),
+      this.settingsButton("Settings", "settings"),
+      this.settingsButton("About", "info"),
     );
-    foot.append(h("div", { text: "BANNU MUSIC 1.0", style: "margin-top:10px;opacity:.55" }));
     this.sidebar.append(foot);
 
     // ── top bar ────────────────────────────────────────────────────────
@@ -510,8 +510,8 @@ export class Shell {
       body.append(div);
       return;
     }
-    if (snap.index > 0) body.append(h("div", { class: "nav-label", text: "Playing" }));
     snap.queue.forEach((track, i) => {
+      // One section label per group: "Now playing", then "Next up" once.
       if (i === snap.index) body.append(h("div", { class: "nav-label", text: "Now playing" }));
       if (i === snap.index + 1) body.append(h("div", { class: "nav-label", text: "Next up" }));
       const remove = h("button", { class: "icon-btn", "aria-label": "Remove from queue" });
@@ -530,77 +530,122 @@ export class Shell {
   private queueSignature = "";
 
   // ══════════════════════════ state → UI ═════════════════════════════════
+  /**
+   * The player emits on every `timeupdate` (~4x/s). Everything expensive is
+   * therefore gated on a *signature* of what actually changed: artwork and text
+   * are only rebuilt when the track changes, and the progress paint is a couple
+   * of style writes. Rebuilding innerHTML/DOM here was the main source of jank.
+   */
+  private lastTrackSignature = "";
+
   private onPlayer(snap: PlayerSnapshot): void {
     const p = this.playerbarEls;
     const track = snap.track;
     const hasTrack = Boolean(track);
 
-    // playerbar now-playing
-    p.cover.replaceChildren(
-      track
-        ? artBox(track, "")
-        : Object.assign(document.createElement("div"), { className: "art-fallback", textContent: "♪" }),
-    );
-    if (track) {
-      p.cover.style.background = artworkFallback(track);
-      p.meta.innerHTML = `<div class="t">${escapeHtml(track.title)}</div><div class="a">${escapeHtml(
-        track.artist || "Unknown artist",
-      )}</div>`;
-    } else {
-      p.cover.style.background = "linear-gradient(135deg,#2a2340,#1a1526)";
-      p.meta.innerHTML = `<div class="np-empty">Nothing playing</div>`;
+    // ── track-level changes (rare) ──────────────────────────────────────
+    const signature = track ? `${track.id}|${track.artwork ?? ""}` : "none";
+    if (signature !== this.lastTrackSignature) {
+      this.lastTrackSignature = signature;
+      if (track) {
+        p.cover.replaceChildren(artBox(track, ""));
+        p.meta.replaceChildren(
+          h("div", { class: "t", text: track.title }),
+          h("div", { class: "a", text: track.artist || "Unknown artist" }),
+        );
+        p.cover.title = `${track.title} — ${track.artist}`;
+      } else {
+        p.cover.replaceChildren(
+          Object.assign(document.createElement("div"), {
+            className: "art-fallback",
+            textContent: "♪",
+            style: "display:grid;place-items:center;height:100%;color:#4b4657;font-size:18px",
+          }),
+        );
+        p.meta.replaceChildren(h("div", { class: "np-empty", text: "Nothing playing" }));
+      }
+      this.syncFullPlayer(snap);
+      this.syncMiniPlayer(snap);
     }
 
-    // transport buttons
-    p.play.innerHTML = snap.loading ? `<div class="spinner"></div>` : icon(snap.playing ? "pause" : "play", 20);
+    // ── transport state (cheap, only when it changes) ───────────────────
+    if (snap.loading !== this.lastLoading) {
+      this.lastLoading = snap.loading;
+      p.play.innerHTML = snap.loading ? `<div class="spinner"></div>` : icon(snap.playing ? "pause" : "play", 17);
+      this.fullEls.play.innerHTML = snap.loading ? `<div class="spinner"></div>` : icon(snap.playing ? "pause" : "play", 26);
+    }
+    if (snap.playing !== this.lastPlaying || snap.loading === false) {
+      if (snap.playing !== this.lastPlaying) {
+        this.lastPlaying = snap.playing;
+        if (!snap.loading) {
+          p.play.innerHTML = icon(snap.playing ? "pause" : "play", 17);
+          this.fullEls.play.innerHTML = icon(snap.playing ? "pause" : "play", 26);
+          this.syncMiniToggle(snap);
+        }
+      }
+    }
     p.play.disabled = !hasTrack;
     p.prev.disabled = !hasTrack;
     p.next.disabled = !hasTrack;
-    (p.shuffle as HTMLButtonElement).classList.toggle("on", snap.shuffle);
-    (p.repeat as HTMLButtonElement).classList.toggle("on", snap.repeat !== "off");
-    p.repeat.innerHTML = icon(snap.repeat === "one" ? "repeatOne" : "repeat", 18);
-    p.repeat.title = snap.repeat === "off" ? "Repeat off" : snap.repeat === "all" ? "Repeat all" : "Repeat one";
 
+    if (snap.shuffle !== this.lastShuffle) {
+      this.lastShuffle = snap.shuffle;
+      p.shuffle.classList.toggle("on", snap.shuffle);
+      this.fullEls.shuffle.classList.toggle("on", snap.shuffle);
+    }
+    if (snap.repeat !== this.lastRepeat) {
+      this.lastRepeat = snap.repeat;
+      const on = snap.repeat !== "off";
+      p.repeat.classList.toggle("on", on);
+      this.fullEls.repeat.classList.toggle("on", on);
+      p.repeat.innerHTML = icon(snap.repeat === "one" ? "repeatOne" : "repeat", 16);
+      this.fullEls.repeat.innerHTML = icon(snap.repeat === "one" ? "repeatOne" : "repeat", 18);
+      p.repeat.title = snap.repeat === "off" ? "Repeat off" : snap.repeat === "all" ? "Repeat all" : "Repeat one";
+    }
+
+    // ── progress: style writes only ─────────────────────────────────────
     const dur = snap.durationMs || track?.durationMs || 0;
-    const displayCur = this.seekDragging ? snap.currentMs : snap.currentMs;
     if (!this.seekDragging) {
       const frac = dur > 0 ? clamp(snap.currentMs / dur, 0, 1) : 0;
-      const fill = p.scrub.querySelector<HTMLElement>(".scrub-fill");
-      const thumb = p.scrub.querySelector<HTMLElement>(".scrub-thumb");
+      const scrubs = [p.scrub, this.fullEls.scrub];
+      for (const el of scrubs) {
+        const fill = el.querySelector<HTMLElement>(".scrub-fill");
+        const thumb = el.querySelector<HTMLElement>(".scrub-thumb");
+        if (fill) fill.style.width = `${frac * 100}%`;
+        if (thumb) thumb.style.left = `${frac * 100}%`;
+      }
       const buffer = p.scrub.querySelector<HTMLElement>(".scrub-buffer");
-      if (fill) fill.style.width = `${frac * 100}%`;
-      if (thumb) thumb.style.left = `${frac * 100}%`;
       if (buffer) buffer.style.width = `${clamp(snap.buffered, 0, 100)}%`;
+      if (track) this.updatePositionState(snap);
     }
-    p.cur.textContent = formatTime(displayCur);
-    p.total.textContent = formatTime(dur);
-
-    p.muteBtn.innerHTML = icon(snap.muted || snap.volume === 0 ? "volumeMute" : "volumeHigh", 18);
-    const volFill = p.volume.querySelector<HTMLElement>(".vol-fill");
-    if (volFill) volFill.style.width = `${(snap.muted ? 0 : snap.volume) * 100}%`;
-
-    // mini player
-    const mini = this.miniplayer;
-    mini.classList.toggle("hidden", !track);
-    if (track) {
-      const cover = mini.querySelector<HTMLElement>(".cover")!;
-      cover.replaceChildren(artBox(track, ""));
-      mini.querySelector<HTMLElement>(".t")!.textContent = track.title;
-      mini.querySelector<HTMLElement>(".a")!.textContent = track.artist;
-      const toggle = mini.querySelector<HTMLButtonElement>("[data-mini-toggle]")!;
-      toggle.innerHTML = icon(snap.playing ? "pause" : "play", 20);
-      const prog = mini.querySelector<HTMLElement>(".mini-progress span")!;
-      prog.style.width = `${dur > 0 ? clamp((snap.currentMs / dur) * 100, 0, 100) : 0}%`;
+    const curText = formatTime(snap.currentMs);
+    if (curText !== this.lastCurText) {
+      this.lastCurText = curText;
+      p.cur.textContent = curText;
+      this.fullEls.cur.textContent = curText;
+      const prog = this.miniplayer.querySelector<HTMLElement>(".mini-progress span");
+      if (prog) prog.style.width = `${dur > 0 ? clamp((snap.currentMs / dur) * 100, 0, 100) : 0}%`;
+    }
+    const totalText = formatTime(dur);
+    if (totalText !== this.lastTotalText) {
+      this.lastTotalText = totalText;
+      p.total.textContent = totalText;
+      this.fullEls.total.textContent = totalText;
     }
 
-    // full player
-    if (this.fullplayer.classList.contains("open") || this.lastFullTrackId !== track?.id) {
-      this.syncFullPlayer(snap);
+    // ── volume ──────────────────────────────────────────────────────────
+    const volLevel = snap.muted ? 0 : snap.volume;
+    if (volLevel !== this.lastVolume) {
+      this.lastVolume = volLevel;
+      p.muteBtn.innerHTML = icon(volLevel === 0 ? "volumeMute" : "volumeHigh", 17);
+      const volFill = p.volume.querySelector<HTMLElement>(".vol-fill");
+      if (volFill) volFill.style.width = `${volLevel * 100}%`;
     }
 
+    // ── queue panel (only while open) ───────────────────────────────────
     if (this.queuePanel.classList.contains("open")) this.renderQueue(snap);
 
-    // surface stream errors once per change
+    // ── errors: one toast per distinct message ──────────────────────────
     if (snap.error && snap.error !== this.lastError) {
       this.lastError = snap.error;
       toast(snap.error, "error");
@@ -608,12 +653,57 @@ export class Shell {
     if (!snap.error) this.lastError = null;
   }
 
+  private lastPlaying = false;
+  private lastLoading = false;
+  private lastShuffle = false;
+  private lastRepeat: string = "off";
+  private lastVolume = 1;
+  private lastCurText = "";
+  private lastTotalText = "";
+  private lastPositionUpdate = 0;
+
+  /** Throttled Media Session position report (the API rejects chatty updates). */
+  private updatePositionState(snap: PlayerSnapshot): void {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    const now = performance.now();
+    if (now - this.lastPositionUpdate < 1500) return;
+    this.lastPositionUpdate = now;
+    if (typeof navigator.mediaSession.setPositionState !== "function") return;
+    const dur = snap.durationMs / 1000;
+    if (!Number.isFinite(dur) || dur <= 0) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        position: Math.min(snap.currentMs / 1000, dur),
+        playbackRate: 1,
+      });
+    } catch {
+      /* runtime-specific rejection; not important */
+    }
+  }
+
+  private syncMiniPlayer(snap: PlayerSnapshot): void {
+    const track = snap.track;
+    const mini = this.miniplayer;
+    mini.classList.toggle("hidden", !track);
+    if (!track) return;
+    const cover = mini.querySelector<HTMLElement>(".cover")!;
+    cover.replaceChildren(artBox(track, ""));
+    mini.querySelector<HTMLElement>(".t")!.textContent = track.title;
+    mini.querySelector<HTMLElement>(".a")!.textContent = track.artist;
+    this.syncMiniToggle(snap);
+  }
+
+  private syncMiniToggle(snap: PlayerSnapshot): void {
+    const toggle = this.miniplayer.querySelector<HTMLButtonElement>("[data-mini-toggle]");
+    if (toggle) toggle.innerHTML = icon(snap.playing ? "pause" : "play", 19);
+  }
+
   private lastError: string | null = null;
 
   private syncFullPlayer(snap: PlayerSnapshot): void {
     const e = this.fullEls;
     const track: Track | null = snap.track;
-    this.lastFullTrackId = track?.id ?? null;
     if (!track) {
       e.title.textContent = "Nothing playing";
       e.artist.textContent = "";

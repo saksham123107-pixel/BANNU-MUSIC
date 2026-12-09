@@ -11,6 +11,14 @@ import { route, setShell, startRouter, navigate } from "./router";
 import { player } from "./core/player";
 import { toast } from "./components/ui";
 
+// Dev-only: give the UI realistic fixtures when it runs outside Tauri (design
+// work and screenshots). Dead code in production builds — it is imported only
+// under import.meta.env.DEV and never shadows a real backend.
+if (import.meta.env.DEV) {
+  const { installDevBridge } = await import("./dev/mock");
+  installDevBridge();
+}
+
 const root = document.getElementById("app");
 if (!root) throw new Error("missing #app mount point");
 

@@ -6,6 +6,20 @@ import { icon } from "../lib/icons";
 import type { Album, Artist, Shelf, Track } from "../lib/types";
 import { audioTag, toast } from "../components/ui";
 
+/**
+ * Rails use a mask fade on the clipped edge; drop the fade once the user has
+ * scrolled to the end so the last card is shown at full opacity.
+ */
+export function attachRailFade(rail: HTMLElement): HTMLElement {
+  const sync = (): void => {
+    const atEnd = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 4;
+    rail.classList.toggle("at-end", atEnd);
+  };
+  rail.addEventListener("scroll", sync, { passive: true });
+  requestAnimationFrame(sync);
+  return rail;
+}
+
 export function pageHead(eyebrow: string, title: string, body?: string): HTMLElement {
   const el = h("div", { class: "page-head" });
   el.innerHTML = `<div class="eyebrow">${escapeHtml(eyebrow)}</div><h1>${escapeHtml(title)}</h1>${
@@ -60,7 +74,7 @@ export function albumCard(album: Album, onOpen: (album: Album) => void): HTMLEle
   const card = h("button", { class: "card", "aria-label": `Open ${album.title}` });
   const art = h("div", { class: "art" });
   art.append(
-    artworkEl(album.artwork, `${album.title} artwork`, `linear-gradient(135deg,#4c1d95,#9d174d)`, initials(album.title)),
+    artworkEl(album.artwork, `${album.title} artwork`, artworkFallback({ title: album.title, artist: album.artist }), initials(album.title)),
   );
   card.append(art);
   card.append(h("div", { class: "title", text: album.title }));
@@ -78,7 +92,7 @@ export function artistCard(artist: Artist, onOpen: (artist: Artist) => void): HT
   const card = h("button", { class: "card", "aria-label": `Open ${artist.name}` });
   const art = h("div", { class: "art round" });
   art.append(
-    artworkEl(artist.image, `${artist.name} photo`, `linear-gradient(135deg,#1e3a8a,#7e22ce)`, initials(artist.name)),
+    artworkEl(artist.image, `${artist.name} photo`, artworkFallback({ title: artist.name, artist: "" }), initials(artist.name)),
   );
   card.append(art);
   card.append(h("div", { class: "title", text: artist.name, style: "text-align:center" }));
@@ -107,15 +121,15 @@ export function renderShelf(shelf: Shelf, opts: { onAlbum?: (a: Album) => void; 
     for (const track of shelf.tracks.slice(0, 20)) {
       rail.append(trackCard(track, shelf.tracks));
     }
-    wrap.append(rail);
+    wrap.append(attachRailFade(rail));
   } else if (shelf.albums.length > 0 && opts.onAlbum) {
-    const grid = h("div", { class: "grid album-cards" });
-    for (const album of shelf.albums.slice(0, 12)) grid.append(albumCard(album, opts.onAlbum));
-    wrap.append(grid);
+    const rail = h("div", { class: "rail" });
+    for (const album of shelf.albums.slice(0, 12)) rail.append(albumCard(album, opts.onAlbum));
+    wrap.append(attachRailFade(rail));
   } else if (shelf.artists.length > 0 && opts.onArtist) {
-    const grid = h("div", { class: "grid cards" });
-    for (const artist of shelf.artists.slice(0, 12)) grid.append(artistCard(artist, opts.onArtist));
-    wrap.append(grid);
+    const rail = h("div", { class: "rail" });
+    for (const artist of shelf.artists.slice(0, 12)) rail.append(artistCard(artist, opts.onArtist));
+    wrap.append(attachRailFade(rail));
   }
   return wrap;
 }
@@ -140,10 +154,15 @@ export const GENRES = [
   "Remixes",
 ];
 
-export function genreChips(onPick: (genre: string) => void): HTMLElement {
-  const wrap = h("div", { class: "tabs", style: "flex-wrap:wrap;border-radius:18px;margin-bottom:26px" });
+/** Individual pills that wrap — previously these were tabs inside one outlined
+ * slab, which read as a single broken control. */
+export function genreChips(onPick: (genre: string) => void, active?: string): HTMLElement {
+  const wrap = h("div", { class: "chips" });
   for (const g of GENRES) {
-    const b = h("button", { class: "tab", text: g });
+    const b = h("button", {
+      class: `chip${active && active.toLowerCase() === g.toLowerCase() ? " active" : ""}`,
+      text: g,
+    });
     b.addEventListener("click", () => onPick(g));
     wrap.append(b);
   }

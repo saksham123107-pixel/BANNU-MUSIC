@@ -8,19 +8,34 @@ import type { Track } from "../lib/types";
 // ── toasts ────────────────────────────────────────────────────────────────
 let toastHost: HTMLElement | null = null;
 
+const TOAST_LIMIT = 3;
+
 export function toast(message: string, kind: "info" | "error" | "success" = "info"): void {
   if (!toastHost) {
     toastHost = h("div", { class: "toast-host" });
     document.body.append(toastHost);
   }
+  // A failing provider can emit the same message repeatedly; collapse duplicates
+  // instead of stacking identical pills over the content.
+  const existing = [...toastHost.children].find(
+    (c) => (c as HTMLElement).dataset.message === message,
+  ) as HTMLElement | undefined;
+  if (existing) {
+    existing.classList.remove("bump");
+    void existing.offsetWidth;
+    existing.classList.add("bump");
+    return;
+  }
   const el = h("div", { class: `toast ${kind === "info" ? "" : kind}`, text: message });
+  el.dataset.message = message;
   toastHost.append(el);
+  while (toastHost.children.length > TOAST_LIMIT) toastHost.firstElementChild?.remove();
   setTimeout(() => {
     el.style.transition = "opacity .3s ease, transform .3s ease";
     el.style.opacity = "0";
     el.style.transform = "translateY(8px)";
     setTimeout(() => el.remove(), 320);
-  }, kind === "error" ? 4800 : 2400);
+  }, kind === "error" ? 4200 : 2400);
 }
 
 // ── modal ─────────────────────────────────────────────────────────────────
@@ -80,7 +95,7 @@ export function loadingState(label = "Loading"): HTMLElement {
 export function skeletonRail(count = 6): HTMLElement {
   const rail = h("div", { class: "rail" });
   for (let i = 0; i < count; i++) {
-    rail.append(h("div", { class: "skeleton", style: "height:238px;border-radius:16px;" }));
+    rail.append(h("div", { class: "skeleton", style: "height:206px;border-radius:16px;" }));
   }
   return rail;
 }
@@ -95,7 +110,10 @@ export function skeletonRows(count = 8): HTMLElement {
 
 // ── artwork ───────────────────────────────────────────────────────────────
 export function artBox(track: Track, cls = "track-art"): HTMLElement {
-  const wrap = h("div", { class: cls });
+  // "artbox" supplies the fill behaviour the child artwork needs; callers that
+  // pass an empty class used to get a zero-height box with the artwork bleeding
+  // out as a thin strip.
+  const wrap = h("div", { class: cls ? `artbox ${cls}` : "artbox" });
   wrap.append(
     artworkEl(
       track.artwork?.startsWith("localart:") ? null : track.artwork,

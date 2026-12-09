@@ -92,6 +92,7 @@ export async function downloadsView(_ctx: RouteContext): Promise<HTMLElement> {
             .catch((e: Error) => toast(e.message, "error"));
         });
         actions.append(play, rm);
+        // 4 grid children + the absolutely-positioned action overlay.
         row.append(iconBox, text, tag, h("div"), actions);
         list.append(row);
       }
