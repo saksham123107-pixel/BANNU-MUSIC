@@ -1239,3 +1239,17 @@ img { display: block; max-width: 100%; }
 }
 
 .card .art.round .art-fallback { font-size: 19px; }
+
+/* Album / artist hero artwork. */
+.detail-art {
+  width: 180px;
+  height: 180px;
+  flex-shrink: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #15131c;
+  box-shadow: 0 34px 60px -30px rgba(0, 0, 0, 0.9);
+}
+
+.detail-art img { width: 100%; height: 100%; object-fit: cover; }
+.detail-art .art-fallback { font-size: 40px; }

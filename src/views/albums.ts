@@ -1,8 +1,9 @@
 import { api } from "../lib/ipc";
-import { escapeHtml, h } from "../lib/dom";
+import { artworkEl, escapeHtml, h } from "../lib/dom";
 import { emptyState, errorState, loadingState, skeletonRows } from "../components/ui";
 import { TrackList } from "../components/tracklist";
 import { albumCard, pageHead } from "./helpers";
+import { artworkFallback, initials } from "../lib/format";
 import type { RouteContext } from "../router";
 
 export async function albumsView(ctx: RouteContext): Promise<HTMLElement> {
@@ -51,17 +52,17 @@ async function albumDetail(ctx: RouteContext, albumId: string): Promise<HTMLElem
     const [album, tracks] = await api.albumTracks(albumId);
     body.replaceChildren();
     const head = h("div", { class: "page-head", style: "display:flex;align-items:flex-end;gap:24px;flex-wrap:wrap" });
-    const art = h("div", {
-      style:
-        "width:180px;height:180px;border-radius:18px;flex-shrink:0;overflow:hidden;box-shadow:0 40px 70px -34px #000;background:linear-gradient(135deg,#4c1d95,#be185d)",
-    });
-    if (album.artwork) {
-      const img = document.createElement("img");
-      img.src = album.artwork;
-      img.alt = `${album.title} artwork`;
-      img.style.cssText = "width:100%;height:100%;object-fit:cover";
-      art.append(img);
-    }
+    // Same artwork path as every other surface, so the hero gets the seeded
+    // gradient + initials fallback instead of a bare hard-coded gradient.
+    const art = h("div", { class: "detail-art" });
+    art.append(
+      artworkEl(
+        album.artwork,
+        `${album.title} artwork`,
+        artworkFallback({ title: album.title, artist: album.artist }),
+        initials(album.title),
+      ),
+    );
     const info = h("div", {});
     info.innerHTML = `<div class="eyebrow">Album</div>
       <h1 style="margin:6px 0 8px">${escapeHtml(album.title)}</h1>
