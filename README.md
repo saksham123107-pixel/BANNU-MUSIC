@@ -77,6 +77,21 @@ full-screen player and a genre/language feed. Desktop uses a sidebar and a
 persistent player bar; mobile uses bottom navigation, a mini player and a
 touch-sized layout.
 
+### Loading contract
+
+Every screen must paint immediately and settle within a bounded time:
+
+1. The router awaits **only** the lazily-loaded module chunk, never a view's own
+   network call. Views paint their chrome synchronously and fill content after.
+2. Any background fetch goes through `runLoad()` in `src/views/helpers.ts`, which
+   enforces a hard deadline (20s for providers, 12s for the database) and calls
+   exactly one of `onResult`, `onError`, or `onTimeout`.
+3. A render token discards results from superseded navigations, so a slow screen
+   can never paint over a newer one.
+
+Without this, a slow provider leaves a spinner running forever — which is
+indistinguishable from a crash. That was the "stuck on Loading" bug.
+
 ### UI notes
 
 The interface is hand-written DOM over a small design system
@@ -112,6 +127,22 @@ markup ships.
 `src/dev/mock.ts` provides a fixture bridge for `npm run dev` in a plain browser
 (the Tauri IPC is absent there). It is imported behind `import.meta.env.DEV` and
 is stripped from production builds by Vite's dead-code elimination.
+
+## Engineering skills
+
+`skills/` holds the working rules for this codebase, one file per concern. Read
+the relevant one before changing that area — they encode the specific bugs this
+project has already hit, not generic advice.
+
+| Skill | Use it when |
+|---|---|
+| [music-product-design](skills/music-product-design/SKILL.md) | designing or changing any catalogue screen |
+| [premium-ui-engineering](skills/premium-ui-engineering/SKILL.md) | touching `app.css` or component DOM |
+| [rust-tauri-engineering](skills/rust-tauri-engineering/SKILL.md) | adding a command, provider or DB change |
+| [music-provider-integration](skills/music-provider-integration/SKILL.md) | adding or adjusting a music source |
+| [audio-playback-engineering](skills/audio-playback-engineering/SKILL.md) | player, queue, media session |
+| [android-platform-integration](skills/android-platform-integration/SKILL.md) | background audio, notifications, mobile layout |
+| [testing-and-quality](skills/testing-and-quality/SKILL.md) | before any release |
 
 ## Development
 
