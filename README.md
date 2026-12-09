@@ -52,6 +52,23 @@ catalogues and preview sources.
 
 ## Screens
 
+![Home](docs/screens/home.png)
+
+| | |
+|---|---|
+| ![Liked songs](docs/screens/liked-songs.png) | ![Library](docs/screens/library.png) |
+| ![Full player](docs/screens/full-player.png) | ![Queue](docs/screens/queue-panel.png) |
+| ![Album](docs/screens/album-detail.png) | ![Settings](docs/screens/settings.png) |
+
+<table><tr>
+<td><img src="docs/screens/mobile-home.png" width="300" alt="Home on a phone"></td>
+<td><img src="docs/screens/mobile-liked.png" width="300" alt="Track list on a phone"></td>
+</tr></table>
+
+*(Rendered from the app at 1440×900 and 400×860. Cover art is served by the
+providers; where a provider has no image the app draws a seeded gradient with
+the artist initials, which is what most of these screenshots show.)*
+
 Home, Explore, Global search, Trending, New releases, Artists (+ artist page),
 Albums (+ album page), Playlists (+ playlist page), Liked songs, Recently played,
 Music library, Local music, Downloads, Lyrics, Queue, Settings, About, plus a
