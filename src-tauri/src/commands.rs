@@ -108,7 +108,39 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
         });
     }
 
-    let trending = state.agg().trending(20).await;
+    // Everything below is a network fan-out. Running these one after another
+    // meant Home blocked on up to 11 sequential aggregator calls — each of which
+    // itself queries four providers — so a slow provider could hold the page for
+    // minutes. They are independent, so run them together and join once.
+    let agg = state.agg();
+    let artists = state.db.top_artists(3);
+    let genres: [&str; 7] = ["Bollywood", "Punjabi", "Tamil", "Telugu", "Bengali", "Lo-Fi", "EDM"];
+
+    let trending_fut = {
+        let agg = agg.clone();
+        async move { agg.trending(20).await }
+    };
+    let artist_futs = artists.iter().map(|artist| {
+        let agg = agg.clone();
+        let artist = artist.clone();
+        async move {
+            let results = agg.search(&artist, 12).await;
+            (artist, results.tracks)
+        }
+    });
+    let genre_futs = genres.iter().map(|genre| {
+        let agg = agg.clone();
+        let genre = *genre;
+        async move { (genre, agg.by_genre(genre, 12).await) }
+    });
+
+    let (trending, artist_rows, genre_rows) = futures_util::future::join3(
+        trending_fut,
+        futures_util::future::join_all(artist_futs),
+        futures_util::future::join_all(genre_futs),
+    )
+    .await;
+
     if !trending.is_empty() {
         shelves.push(Shelf {
             title: "Trending now".into(),
@@ -121,13 +153,12 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
 
     // "Made for you" is derived from what the user actually played; with no
     // history it is simply absent rather than fabricated.
-    for artist in state.db.top_artists(3) {
-        let results = state.agg().search(&artist, 12).await;
-        if !results.tracks.is_empty() {
+    for (artist, tracks) in artist_rows {
+        if !tracks.is_empty() {
             shelves.push(Shelf {
                 title: format!("More from {artist}"),
                 subtitle: Some("Because you listened".into()),
-                tracks: results.tracks,
+                tracks,
                 albums: Vec::new(),
                 artists: Vec::new(),
             });
@@ -135,8 +166,7 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
     }
 
     // Genre rows: Indian languages first, since that is the stated focus.
-    for genre in ["Bollywood", "Punjabi", "Tamil", "Telugu", "Bengali", "Lo-Fi", "EDM"] {
-        let tracks = state.agg().by_genre(genre, 12).await;
+    for (genre, tracks) in genre_rows {
         if tracks.len() >= 4 {
             shelves.push(Shelf {
                 title: genre.to_string(),
@@ -154,43 +184,46 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
 /// Explore screen: charts and editorial playlists from every provider.
 #[tauri::command]
 pub async fn explore(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
+    // Six independent searches. Sequentially this was six full provider
+    // fan-outs in series — the reason Explore could hang on "Loading…" — so they
+    // run concurrently and are then assembled in a fixed display order.
+    const QUERIES: [(&str, &str, usize); 6] = [
+        ("Charts", "top hits 2026", 20),
+        ("New releases 2026", "new releases 2026", 12),
+        ("Hindi hits", "hindi hits", 12),
+        ("Punjabi hits", "punjabi hits", 12),
+        ("Tamil hits", "tamil hits", 12),
+        ("Instrumental", "instrumental", 12),
+    ];
+
+    let agg = state.agg();
+    let futures = QUERIES.iter().map(|(title, query, limit)| {
+        let agg = agg.clone();
+        let title = *title;
+        async move { (title, agg.search(query, *limit).await) }
+    });
+    let results = futures_util::future::join_all(futures).await;
+
     let mut shelves = Vec::new();
-    let chart = state.agg().search("top hits 2026", 20).await;
-    if !chart.tracks.is_empty() {
+    for (title, results) in results {
+        if results.tracks.is_empty() {
+            continue;
+        }
         shelves.push(Shelf {
-            title: "Charts".into(),
-            subtitle: Some("What people are playing".into()),
-            tracks: chart.tracks,
-            albums: chart.albums,
-            artists: chart.artists,
+            title: title.to_string(),
+            subtitle: Some(
+                if title == "Charts" {
+                    "What people are playing".to_string()
+                } else {
+                    "From the catalogues".to_string()
+                },
+            ),
+            tracks: results.tracks,
+            albums: results.albums,
+            artists: results.artists,
         });
     }
-    for q in ["new releases 2026", "hindi hits", "punjabi hits", "tamil hits", "instrumental"] {
-        let results = state.agg().search(q, 12).await;
-        if !results.tracks.is_empty() {
-            shelves.push(Shelf {
-                title: title_case(q),
-                subtitle: None,
-                tracks: results.tracks,
-                albums: results.albums,
-                artists: results.artists,
-            });
-        }
-    }
     Ok(shelves)
-}
-
-fn title_case(s: &str) -> String {
-    s.split_whitespace()
-        .map(|w| {
-            let mut c = w.chars();
-            match c.next() {
-                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[derive(Serialize)]

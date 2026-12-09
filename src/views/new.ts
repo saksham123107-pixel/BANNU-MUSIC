@@ -1,14 +1,13 @@
 import { api } from "../lib/ipc";
 import { h } from "../lib/dom";
-import { escapeHtml } from "../lib/dom";
 import { emptyState, errorState, skeletonRows } from "../components/ui";
 import { TrackList } from "../components/tracklist";
-import { albumCard, pageHead } from "./helpers";
+import { albumCard, pageHead, runLoad } from "./helpers";
 import type { RouteContext } from "../router";
 
 const YEARS = [new Date().getFullYear(), new Date().getFullYear() - 1];
 
-export async function newReleasesView(ctx: RouteContext): Promise<HTMLElement> {
+export function newReleasesView(ctx: RouteContext): HTMLElement {
   const root = h("div", {});
   root.append(
     pageHead("Fresh", "New releases", "Recent albums and singles across genres and languages, straight from the catalogues."),
@@ -31,56 +30,39 @@ export async function newReleasesView(ctx: RouteContext): Promise<HTMLElement> {
 
   let active = queries[0].label;
 
-  const load = async (query: string) => {
+  const load = (query: string): void => {
     body.replaceChildren(skeletonRows(8));
     tabs.querySelectorAll<HTMLElement>(".tab").forEach((t) => t.classList.toggle("active", t.textContent === active));
-    try {
-      const res = await api.search(query, 40);
-      body.replaceChildren();
-      if (res.albums.length > 0) {
-        const grid = h("div", { class: "grid album-cards", style: "margin-bottom:30px" });
-        for (const album of res.albums) grid.append(albumCard(album, (a) => ctx.navigate("album", a.id)));
-        body.append(h("section", { class: "shelf" }, h("div", { class: "shelf-head" }, h("h2", { text: "Albums" })), grid));
-      }
-      if (res.tracks.length > 0) {
-        body.append(
-          h("section", { class: "shelf" },
-            h("div", { class: "shelf-head" }, h("h2", { text: "Singles & tracks" })),
-            new TrackList(res.tracks, { context: res.tracks }).el,
-          ),
-        );
-      }
-      if (res.tracks.length === 0 && res.albums.length === 0) {
-        body.append(
-          emptyState(
-            "Nothing new found",
-            `The providers returned no ${YEARS[0]} releases for this filter. Try another tab.`,
-          ),
-        );
-      }
-      if (res.providersFailed.length) {
-        body.prepend(
-          h("div", {
-            class: "small",
-            style: "color:#fcd34d;margin-bottom:14px",
-            text: `Partial results — ${res.providersFailed.map((f) => escapeHtml(f.provider)).join(", ")} did not respond.`,
-          }),
-        );
-      }
-    } catch (err) {
-      body.replaceChildren(errorState("Could not load new releases", (err as Error).message, () => void load(query)));
-    }
+    runLoad<Awaited<ReturnType<typeof api.search>>>({
+      fetch: () => api.search(query, 40),
+      isCurrent: ctx.isCurrent,
+      onResult: (res) => {
+        body.replaceChildren();
+        if (res.albums.length > 0) {
+          const grid = h("div", { class: "grid album-cards", style: "margin-bottom:30px" });
+          for (const album of res.albums) grid.append(albumCard(album, (a) => ctx.navigate("album", a.id)));
+          body.append(h("section", { class: "shelf" }, h("div", { class: "shelf-head" }, h("h2", { text: "Albums" })), grid));
+        }
+        if (res.tracks.length > 0) {
+          body.append(
+            h("section", { class: "shelf" },
+              h("div", { class: "shelf-head" }, h("h2", { text: "Singles & tracks" })),
+              new TrackList(res.tracks, { context: res.tracks }).el,
+            ),
+          );
+        }
+        if (res.albums.length === 0 && res.tracks.length === 0) {
+          body.append(emptyState("Nothing new found", "The providers returned no releases for this filter."));
+        }
+      },
+      onError: (message, retry) => body.replaceChildren(errorState("Could not load new releases", message, retry)),
+      onTimeout: (retry) =>
+        body.replaceChildren(
+          errorState("Providers are not responding", "New releases timed out after 20 seconds.", retry),
+        ),
+    });
   };
 
-  for (const q of queries) {
-    const tab = h("button", { class: `tab ${q.label === active ? "active" : ""}`, text: q.label });
-    tab.addEventListener("click", () => {
-      active = q.label;
-      void load(q.q);
-    });
-    tabs.append(tab);
-  }
-
-  await load(queries[0].q);
+  void load(queries[0].q);
   return root;
 }

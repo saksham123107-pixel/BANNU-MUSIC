@@ -1,13 +1,13 @@
 import { api } from "../lib/ipc";
 import { escapeHtml, h } from "../lib/dom";
 import { debounce } from "../lib/format";
-import { emptyState, errorState, loadingState } from "../components/ui";
+import { emptyState, errorState, skeletonRows } from "../components/ui";
 import { TrackList } from "../components/tracklist";
 import { albumCard, artistCard, pageHead } from "./helpers";
 import type { RouteContext, Navigate } from "../router";
 import type { SearchResults } from "../lib/types";
 
-export async function searchView(ctx: RouteContext): Promise<HTMLElement> {
+export function searchView(ctx: RouteContext): HTMLElement {
   const root = h("div", {});
   const head = pageHead("Global search", "Search everything", "One query, every provider, duplicates merged.");
   root.append(head);
@@ -31,14 +31,27 @@ export async function searchView(ctx: RouteContext): Promise<HTMLElement> {
       return;
     }
     latestQuery = query;
-    content.replaceChildren(loadingState(`Searching for “${query}”`));
+    content.replaceChildren(skeletonRows(8));
     status.replaceChildren();
+    // A watchdog per query: a slow provider can never leave the user staring at
+    // skeletons, but a newer keystroke always supersedes an older request.
+    window.setTimeout(() => {
+      if (latestQuery !== query || content.querySelector(".track-row")) return;
+      if (!content.querySelector(".skeleton")) return;
+      content.replaceChildren(
+        errorState(
+          "Search is taking too long",
+          "The providers did not answer within 20 seconds. Check your connection and try again.",
+          () => void run(query),
+        ),
+      );
+    }, 20_000);
     try {
       const res = await api.search(query, 60);
-      if (latestQuery !== query) return; // a newer query won
+      if (latestQuery !== query || !ctx.isCurrent()) return; // a newer query won
       renderResults(res);
     } catch (err) {
-      if (latestQuery !== query) return;
+      if (latestQuery !== query || !ctx.isCurrent()) return;
       content.replaceChildren(errorState("Search failed", (err as Error).message, () => void run(query)));
     }
   };

@@ -28,7 +28,7 @@ setShell(shell);
 initialiseGlobalShortcuts();
 
 // ── routes (lazy: only the active screen's module is fetched) ──────────────
-route("home", "Home", () => import("./views/home").then((m) => (ctx) => m.homeView(ctx.navigate)));
+route("home", "Home", () => import("./views/home").then((m) => (ctx) => m.homeView(ctx)));
 route("explore", "Explore", () => import("./views/explore").then((m) => (ctx) => m.exploreView(ctx)));
 route("search", "Search", () => import("./views/search").then((m) => (ctx) => m.searchView(ctx)));
 route("trending", "Trending", () => import("./views/trending").then((m) => (ctx) => m.trendingView(ctx)));
@@ -50,6 +50,9 @@ route("lyrics", "Lyrics", () => import("./views/lyrics").then((m) => (ctx) => m.
 route("queue", "Queue", () => import("./views/queue").then((m) => (ctx) => m.queueView(ctx)));
 route("player", "Player", () => import("./views/fullplayer").then((m) => (ctx) => m.fullPlayerView(ctx)));
 route("genre", "Genre", () => import("./views/genre").then((m) => (ctx) => m.genreView(ctx)));
+route("charts", "Charts", () => import("./views/charts").then((m) => (ctx) => m.chartsView(ctx)));
+route("folders", "Folders", () => import("./views/folders").then((m) => (ctx) => m.foldersView(ctx)));
+route("profile", "Profile", () => import("./views/profile").then((m) => (ctx) => m.profileView(ctx)));
 
 startRouter();
 

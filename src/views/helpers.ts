@@ -179,3 +179,55 @@ export function trackCountLabel(tracks: Track[]): string {
 }
 
 export { audioTag };
+
+/**
+ * Run a background fetch with a hard watchdog, guaranteeing exactly one
+ * terminal state.
+ *
+ * Every screen that loads from providers needs this. Without it a provider
+ * stack that never answers leaves a spinner running forever, which is
+ * indistinguishable from a broken app. Results that arrive after the deadline,
+ * or after the user has navigated away, are discarded.
+ */
+export function runLoad<T>(opts: {
+  /** Perform the actual request. Called again on retry. */
+  fetch: () => Promise<T>;
+  /** True while this screen is still the one on display. */
+  isCurrent: () => boolean;
+  onResult: (value: T) => void;
+  onError: (message: string, retry: () => void) => void;
+  /** Shown if nothing answers in time. */
+  onTimeout: (retry: () => void) => void;
+  timeoutMs?: number;
+}): () => void {
+  let settled = false;
+  let timer = 0;
+
+  const start = (): void => {
+    settled = false;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      if (settled || !opts.isCurrent()) return;
+      settled = true;
+      opts.onTimeout(start);
+    }, opts.timeoutMs ?? 20_000);
+
+    opts.fetch().then(
+      (value) => {
+        if (settled || !opts.isCurrent()) return;
+        settled = true;
+        window.clearTimeout(timer);
+        opts.onResult(value);
+      },
+      (err: unknown) => {
+        if (settled || !opts.isCurrent()) return;
+        settled = true;
+        window.clearTimeout(timer);
+        opts.onError(err instanceof Error ? err.message : String(err), start);
+      },
+    );
+  };
+
+  start();
+  return () => window.clearTimeout(timer);
+}

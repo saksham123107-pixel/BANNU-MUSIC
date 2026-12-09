@@ -2,7 +2,7 @@ import { api } from "../lib/ipc";
 import { artworkEl, escapeHtml, h } from "../lib/dom";
 import { emptyState, loadingState, errorState, skeletonRows, toast } from "../components/ui";
 import { TrackList } from "../components/tracklist";
-import { artistCard, pageHead } from "./helpers";
+import { artistCard, pageHead, runLoad } from "./helpers";
 import type { RouteContext } from "../router";
 import type { Artist } from "../lib/types";
 import { artworkFallback, initials } from "../lib/format";
@@ -10,7 +10,7 @@ import { icon } from "../lib/icons";
 import { player } from "../core/player";
 
 /** Artists index (from a discovery search) or a single artist page. */
-export async function artistsView(ctx: RouteContext): Promise<HTMLElement> {
+export function artistsView(ctx: RouteContext): HTMLElement | Promise<HTMLElement> {
   if (ctx.param) return artistDetail(ctx, ctx.param);
 
   const root = h("div", {});
@@ -21,31 +21,45 @@ export async function artistsView(ctx: RouteContext): Promise<HTMLElement> {
   root.append(body);
   body.append(skeletonRows(6));
 
-  try {
-    const seeds = await Promise.all([
-      api.search("popular artists", 20),
-      api.search("bollywood singers", 20),
-      api.search("indie artists", 20),
-    ]);
-    const map = new Map<string, Artist>();
-    for (const res of seeds) {
-      for (const a of res.artists) {
-        const key = a.name.toLowerCase();
-        if (!map.has(key) || (!map.get(key)!.image && a.image)) map.set(key, a);
-      }
-    }
-    const artists = [...map.values()].sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0));
-    body.replaceChildren();
-    if (artists.length === 0) {
-      body.append(emptyState("No artists returned", "The providers did not return artist data for the discovery queries."));
-      return root;
-    }
-    const grid = h("div", { class: "grid cards" });
-    for (const a of artists) grid.append(artistCard(a, (x) => ctx.navigate("artist", x.id)));
-    body.append(grid);
-  } catch (err) {
-    body.replaceChildren(errorState("Could not load artists", (err as Error).message, () => void ctx.navigate("artists")));
-  }
+  const load = (): void => {
+    body.replaceChildren(skeletonRows(6));
+    runLoad<Awaited<ReturnType<typeof api.search>>[]>({
+      fetch: () =>
+        Promise.all([
+          api.search("popular artists", 20),
+          api.search("bollywood singers", 20),
+          api.search("indie artists", 20),
+        ]),
+      isCurrent: ctx.isCurrent,
+      onResult: (seeds) => {
+        const map = new Map<string, Artist>();
+        for (const res of seeds) {
+          for (const a of res.artists) {
+            const key = a.name.toLowerCase();
+            if (!map.has(key) || (!map.get(key)!.image && a.image)) map.set(key, a);
+          }
+        }
+        const artists = [...map.values()].sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0));
+        body.replaceChildren();
+        if (artists.length === 0) {
+          body.append(
+            emptyState("No artists returned", "The providers did not return artist data for the discovery queries."),
+          );
+          return;
+        }
+        const grid = h("div", { class: "grid cards" });
+        for (const a of artists) grid.append(artistCard(a, (x) => ctx.navigate("artist", x.id)));
+        body.append(grid);
+      },
+      onError: (message, retry) => body.replaceChildren(errorState("Could not load artists", message, retry)),
+      onTimeout: (retry) =>
+        body.replaceChildren(
+          errorState("Providers are not responding", "The artist index did not answer in time.", retry),
+        ),
+    });
+  };
+
+  void load();
   return root;
 }
 

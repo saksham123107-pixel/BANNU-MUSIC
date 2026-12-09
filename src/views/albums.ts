@@ -2,13 +2,15 @@ import { api } from "../lib/ipc";
 import { artworkEl, escapeHtml, h } from "../lib/dom";
 import { emptyState, errorState, loadingState, skeletonRows, toast } from "../components/ui";
 import { TrackList } from "../components/tracklist";
-import { albumCard, pageHead } from "./helpers";
+import { albumCard, pageHead, runLoad } from "./helpers";
 import { artworkFallback, initials } from "../lib/format";
 import { icon } from "../lib/icons";
 import { player } from "../core/player";
 import type { RouteContext } from "../router";
 
-export async function albumsView(ctx: RouteContext): Promise<HTMLElement> {
+export function albumsView(ctx: RouteContext): HTMLElement | Promise<HTMLElement> {
+  // Detail pages construct quickly from a single provider call and are awaited
+  // by the router; the index paints instantly and fills itself in.
   if (ctx.param) return albumDetail(ctx, ctx.param);
 
   const root = h("div", {});
@@ -17,30 +19,44 @@ export async function albumsView(ctx: RouteContext): Promise<HTMLElement> {
   root.append(body);
   body.append(skeletonRows(6));
 
-  try {
-    const seeds = await Promise.all([
-      api.search(`albums ${new Date().getFullYear()}`, 24),
-      api.search("bollywood albums", 24),
-      api.search("classic albums", 24),
-    ]);
-    const map = new Map<string, (typeof seeds)[0]["albums"][number]>();
-    for (const res of seeds) {
-      for (const a of res.albums) {
-        if (!map.has(a.title.toLowerCase())) map.set(a.title.toLowerCase(), a);
-      }
-    }
-    body.replaceChildren();
-    const albums = [...map.values()];
-    if (albums.length === 0) {
-      body.append(emptyState("No albums returned", "The providers returned no albums for the discovery queries."));
-      return root;
-    }
-    const grid = h("div", { class: "grid album-cards" });
-    for (const a of albums) grid.append(albumCard(a, (x) => ctx.navigate("album", x.id)));
-    body.append(grid);
-  } catch (err) {
-    body.replaceChildren(errorState("Could not load albums", (err as Error).message, () => void ctx.navigate("albums")));
-  }
+  const load = (): void => {
+    body.replaceChildren(skeletonRows(6));
+    runLoad<Awaited<ReturnType<typeof api.search>>[]>({
+      fetch: () =>
+        Promise.all([
+          api.search(`albums ${new Date().getFullYear()}`, 24),
+          api.search("bollywood albums", 24),
+          api.search("classic albums", 24),
+        ]),
+      isCurrent: ctx.isCurrent,
+      onResult: (seeds) => {
+        const map = new Map<string, (typeof seeds)[0]["albums"][number]>();
+        for (const res of seeds) {
+          for (const a of res.albums) {
+            if (!map.has(a.title.toLowerCase())) map.set(a.title.toLowerCase(), a);
+          }
+        }
+        body.replaceChildren();
+        const albums = [...map.values()];
+        if (albums.length === 0) {
+          body.append(
+            emptyState("No albums returned", "The providers returned no albums for the discovery queries."),
+          );
+          return;
+        }
+        const grid = h("div", { class: "grid album-cards" });
+        for (const a of albums) grid.append(albumCard(a, (x) => ctx.navigate("album", x.id)));
+        body.append(grid);
+      },
+      onError: (message, retry) => body.replaceChildren(errorState("Could not load albums", message, retry)),
+      onTimeout: (retry) =>
+        body.replaceChildren(
+          errorState("Providers are not responding", "The album catalogue did not answer in time.", retry),
+        ),
+    });
+  };
+
+  void load();
   return root;
 }
 

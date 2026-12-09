@@ -3,12 +3,13 @@ import { escapeHtml, h } from "../lib/dom";
 import { emptyState, errorState, loadingState, openModal, closeModal, toast } from "../components/ui";
 import { TrackList } from "../components/tracklist";
 import { artworkEl } from "../lib/dom";
-import { pageHead } from "./helpers";
+import { artworkFallback, initials } from "../lib/format";
+import { pageHead, runLoad } from "./helpers";
 import { player } from "../core/player";
 import { icon } from "../lib/icons";
 import type { RouteContext } from "../router";
 
-export async function playlistsView(ctx: RouteContext): Promise<HTMLElement> {
+export function playlistsView(ctx: RouteContext): HTMLElement | Promise<HTMLElement> {
   if (ctx.param) return playlistDetail(ctx, ctx.param);
 
   const root = h("div", {});
@@ -24,35 +25,58 @@ export async function playlistsView(ctx: RouteContext): Promise<HTMLElement> {
   root.append(body);
   body.append(loadingState("Loading playlists"));
 
-  try {
-    const playlists = await api.playlists();
-    body.replaceChildren();
-    if (playlists.length === 0) {
-      body.append(
-        emptyState(
-          "No playlists yet",
-          "Create one, then add songs from any list with the + button.",
-          createBtn.cloneNode(true) as HTMLElement,
+  const load = (): void => {
+    body.replaceChildren(loadingState("Loading playlists"));
+    runLoad<Awaited<ReturnType<typeof api.playlists>>>({
+      fetch: () => api.playlists(),
+      isCurrent: ctx.isCurrent,
+      onResult: (playlists) => {
+        body.replaceChildren();
+        if (playlists.length === 0) {
+          body.append(
+            emptyState(
+              "No playlists yet",
+              "Create one, then add songs from any list with the + button.",
+              createBtn.cloneNode(true) as HTMLElement,
+            ),
+          );
+          (body.querySelector(".state .btn") as HTMLElement | null)?.addEventListener("click", () =>
+            newPlaylistDialog(() => void ctx.navigate("playlists")),
+          );
+          return;
+        }
+        const grid = h("div", { class: "grid album-cards" });
+        for (const p of playlists) {
+          const card = h("button", { class: "card" });
+          const art = h("div", { class: "art" });
+          art.append(
+            artworkEl(
+              p.artwork,
+              `${p.name} cover`,
+              artworkFallback({ title: p.name, artist: "" }),
+              initials(p.name),
+            ),
+          );
+          card.append(
+            art,
+            h("div", { class: "title", text: p.name }),
+            h("div", { class: "meta", text: `${p.trackCount} tracks` }),
+          );
+          card.addEventListener("click", () => ctx.navigate("playlist", p.id));
+          grid.append(card);
+        }
+        body.append(grid);
+      },
+      onError: (message, retry) => body.replaceChildren(errorState("Could not load playlists", message, retry)),
+      onTimeout: (retry) =>
+        body.replaceChildren(
+          errorState("Playlists are slow to answer", "The database did not respond in time.", retry),
         ),
-      );
-      (body.querySelector(".state .btn") as HTMLElement | null)?.addEventListener("click", () =>
-        newPlaylistDialog(() => void ctx.navigate("playlists")),
-      );
-      return root;
-    }
-    const grid = h("div", { class: "grid album-cards" });
-    for (const p of playlists) {
-      const card = h("button", { class: "card" });
-      const art = h("div", { class: "art" });
-      art.append(artworkEl(p.artwork, p.name, `linear-gradient(135deg,#312e81,#831843)`, p.name.slice(0, 2).toUpperCase()));
-      card.append(art, h("div", { class: "title", text: p.name }), h("div", { class: "meta", text: `${p.trackCount} tracks` }));
-      card.addEventListener("click", () => ctx.navigate("playlist", p.id));
-      grid.append(card);
-    }
-    body.append(grid);
-  } catch (err) {
-    body.replaceChildren(errorState("Could not load playlists", (err as Error).message, () => void ctx.navigate("playlists")));
-  }
+      timeoutMs: 12_000,
+    });
+  };
+
+  void load();
   return root;
 }
 

@@ -90,23 +90,26 @@ impl Aggregator {
         for p in self.providers.clone() {
             let q = query.to_string();
             handles.push(tokio::spawn(async move {
+                // Three requests per provider, not four: `playlists()` queried a
+                // global chart endpoint that has nothing to do with the query and
+                // was the request that pushed Deezer into its rate limiter during
+                // the Home/Explore fan-out. Playlists are still merged in from the
+                // dedicated command, never guessed here.
                 let tracks = p.search_tracks(&q, PER_PROVIDER_LIMIT).await;
                 let artists = p.search_artists(&q, 8).await;
                 let albums = p.search_albums(&q, 8).await;
-                let lists = p.playlists(6).await;
-                (p.id().to_string(), tracks, artists, albums, lists)
+                (p.id().to_string(), tracks, artists, albums)
             }));
         }
 
         let mut tracks = Vec::new();
         let mut artists = Vec::new();
         let mut albums = Vec::new();
-        let mut playlists = Vec::new();
         let mut ok = Vec::new();
         let mut failed = Vec::new();
 
         for handle in handles {
-            let Ok((id, t, a, al, pl)) = handle.await else { continue };
+            let Ok((id, t, a, al)) = handle.await else { continue };
             match t {
                 Ok(list) => {
                     ok.push(id.clone());
@@ -120,9 +123,6 @@ impl Aggregator {
             if let Ok(list) = al {
                 albums.extend(list);
             }
-            if let Ok(list) = pl {
-                playlists.extend(list);
-            }
         }
 
         let mut result = SearchResults {
@@ -130,7 +130,7 @@ impl Aggregator {
             tracks: merge_duplicates(tracks, limit),
             artists: dedupe_artists(artists),
             albums: dedupe_albums(albums),
-            playlists: dedupe_playlists(playlists),
+            playlists: Vec::new(),
             providers_ok: ok,
             providers_failed: failed,
             took_ms: started.elapsed().as_millis() as u64,
@@ -330,6 +330,7 @@ fn dedupe_albums(list: Vec<Album>) -> Vec<Album> {
     out
 }
 
+#[allow(dead_code)] // used by the search-results merge path and tests
 fn dedupe_playlists(list: Vec<crate::models::Playlist>) -> Vec<crate::models::Playlist> {
     let mut seen = std::collections::HashSet::new();
     list.into_iter()

@@ -12,6 +12,10 @@ export interface RouteContext {
   shell: Shell;
   navigate: Navigate;
   param?: string;
+  /** Incremented on every navigation; capture it to detect being superseded. */
+  token: number;
+  /** False once the user has navigated away from this screen. */
+  isCurrent: () => boolean;
 }
 
 type ViewFactory = (ctx: RouteContext) => Promise<HTMLElement> | HTMLElement;
@@ -29,6 +33,8 @@ export function route(
 
 let shellRef: Shell | null = null;
 let currentCleanup: (() => void) | null = null;
+/** Monotonic guard so a slow screen cannot overwrite a newer one. */
+let renderToken = 0;
 
 export function setShell(shell: Shell): void {
   shellRef = shell;
@@ -60,15 +66,32 @@ export async function render(): Promise<void> {
   area.scrollTop = 0;
 
   const entry = routes.get(routeId)!;
+  const token = ++renderToken;
   try {
+    // Only the *chunk* is awaited. Loading a view module is a local disk read
+    // that resolves immediately; it must never be confused with the network
+    // calls the view itself makes.
     const factory = await entry.factory();
-    const ctx: RouteContext = { shell, navigate, param };
-    const view = await factory(ctx);
-    area.replaceChildren(view);
-    if (typeof (view as unknown as { __cleanup?: () => void }).__cleanup === "function") {
-      currentCleanup = (view as unknown as { __cleanup: () => void }).__cleanup;
+    if (token !== renderToken) return; // a newer navigation already happened
+    const ctx: RouteContext = { shell, navigate, param, token, isCurrent: () => token === renderToken };
+
+    // Views are allowed to paint a complete screen (header, chips, skeletons)
+    // and fill their content in afterwards. Awaiting the view used to mean the
+    // whole app sat on "Loading…" until every provider answered — with six
+    // sequential provider fan-outs behind a rate limiter that could be minutes.
+    const maybePromise = factory(ctx) as Promise<HTMLElement> | HTMLElement;
+    if (maybePromise instanceof Promise) {
+      // Slow-to-construct views still show something instantly.
+      const view = await maybePromise;
+      if (token !== renderToken) return;
+      area.replaceChildren(view);
+      attachCleanup(view);
+    } else {
+      area.replaceChildren(maybePromise);
+      attachCleanup(maybePromise);
     }
   } catch (err) {
+    if (token !== renderToken) return;
     area.replaceChildren(
       errorState(
         "This screen failed to load",
@@ -77,6 +100,11 @@ export async function render(): Promise<void> {
       ),
     );
   }
+}
+
+function attachCleanup(view: HTMLElement): void {
+  const cleanup = (view as unknown as { __cleanup?: () => void }).__cleanup;
+  if (typeof cleanup === "function") currentCleanup = cleanup;
 }
 
 export function startRouter(): void {

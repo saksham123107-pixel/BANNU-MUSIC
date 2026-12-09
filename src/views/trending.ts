@@ -2,10 +2,10 @@ import { api } from "../lib/ipc";
 import { h } from "../lib/dom";
 import { emptyState, errorState, skeletonRows } from "../components/ui";
 import { TrackList } from "../components/tracklist";
-import { pageHead, trackCountLabel } from "./helpers";
+import { pageHead, runLoad, trackCountLabel } from "./helpers";
 import type { RouteContext } from "../router";
 
-export async function trendingView(_ctx: RouteContext): Promise<HTMLElement> {
+export function trendingView(ctx: RouteContext): HTMLElement {
   const root = h("div", {});
   root.append(
     pageHead(
@@ -19,25 +19,31 @@ export async function trendingView(_ctx: RouteContext): Promise<HTMLElement> {
   root.append(meta, body);
   body.append(skeletonRows(10));
 
-  const load = async () => {
+  const load = (): void => {
     body.replaceChildren(skeletonRows(10));
-    try {
-      const tracks = await api.trending(60);
-      body.replaceChildren();
-      if (tracks.length === 0) {
-        body.append(
-          emptyState("No trending data", "The providers returned no chart data. Check provider status in Settings."),
-        );
-        meta.textContent = "";
-        return;
-      }
-      meta.textContent = trackCountLabel(tracks);
-      const list = new TrackList(tracks, { context: tracks });
-      body.append(list.el);
-    } catch (err) {
-      body.replaceChildren(errorState("Could not load trending", (err as Error).message, () => void load()));
-    }
+    meta.textContent = "";
+    runLoad<Awaited<ReturnType<typeof api.trending>>>({
+      fetch: () => api.trending(60),
+      isCurrent: ctx.isCurrent,
+      onResult: (tracks) => {
+        body.replaceChildren();
+        if (tracks.length === 0) {
+          body.append(
+            emptyState("No trending data", "The providers returned no chart data. Check provider status in Settings."),
+          );
+          return;
+        }
+        meta.textContent = trackCountLabel(tracks);
+        body.append(new TrackList(tracks, { context: tracks }).el);
+      },
+      onError: (message, retry) => body.replaceChildren(errorState("Could not load trending", message, retry)),
+      onTimeout: (retry) =>
+        body.replaceChildren(
+          errorState("Charts are not responding", "The chart request timed out after 20 seconds.", retry),
+        ),
+    });
   };
-  await load();
+
+  void load();
   return root;
 }

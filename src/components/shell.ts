@@ -24,6 +24,8 @@ export const DESKTOP_NAV: Array<{ section: string; items: NavItem[] }> = [
       { id: "search", label: "Search", icon: "search" },
       { id: "trending", label: "Trending", icon: "flame" },
       { id: "new", label: "New releases", icon: "sparkles" },
+      { id: "genre", label: "Genres", icon: "filter" },
+      { id: "charts", label: "Charts", icon: "flame" },
     ],
   },
   {
@@ -41,6 +43,7 @@ export const DESKTOP_NAV: Array<{ section: string; items: NavItem[] }> = [
     section: "Local",
     items: [
       { id: "local", label: "Local music", icon: "folder" },
+      { id: "folders", label: "Folders", icon: "window" },
       { id: "downloads", label: "Downloads", icon: "download" },
     ],
   },
@@ -91,6 +94,7 @@ export class Shell {
 
     const foot = h("div", { class: "sidebar-foot" });
     foot.append(
+      this.settingsButton("Profile", "user"),
       this.settingsButton("Settings", "settings"),
       this.settingsButton("About", "info"),
     );
