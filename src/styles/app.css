@@ -737,6 +737,69 @@ img { display: block; max-width: 100%; }
 }
 .scrub:hover .scrub-thumb { scale: 1; }
 
+/* ── live streams (internet radio) ───────────────────────────────────────
+   A radio stream has no duration and cannot be seeked. Rather than showing an
+   empty progress bar — an affordance that lies — the bar is replaced by a
+   steady tick and the clock reads LIVE. No animation on the bar itself: the
+   pulsing dot is the only moving thing, and it is a 2px transform on a
+   compositor layer, so it costs no frame time. */
+/* Live badge on cards and track rows: copper dot, no animation on the chip
+   itself so a shelf of stations cannot spin the compositor. */
+.tag.live {
+  background: rgba(194, 116, 58, 0.18);
+  color: #e0a067;
+  border: 1px solid rgba(194, 116, 58, 0.4);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+.tag.live::first-letter { font-size: 0.7em; }
+
+.playerbar.is-live .scrub,
+.fullplayer.is-live .scrub {
+  cursor: default;
+  pointer-events: none;
+}
+.playerbar.is-live .scrub .scrub-track,
+.fullplayer.is-live .scrub .scrub-track {
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(194, 116, 58, 0.5) 0 8px,
+    rgba(194, 116, 58, 0.16) 8px 16px
+  );
+}
+.playerbar.is-live .scrub .scrub-fill,
+.playerbar.is-live .scrub .scrub-thumb,
+.fullplayer.is-live .scrub .scrub-fill,
+.fullplayer.is-live .scrub .scrub-thumb {
+  display: none;
+}
+.playerbar.is-live .time-total,
+.fullplayer.is-live .time-total {
+  color: var(--accent-a);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.playerbar.is-live .time-cur::before,
+.fullplayer.is-live .time-cur::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent-a);
+  vertical-align: middle;
+  animation: livePulse 2s ease-in-out infinite;
+}
+@keyframes livePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .playerbar.is-live .time-cur::before,
+  .fullplayer.is-live .time-cur::before { animation: none; }
+}
+
 .player-right {
   display: flex;
   align-items: center;
@@ -1456,6 +1519,15 @@ img { display: block; max-width: 100%; }
   .miniplayer .mini-progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); }
   .queue-panel { bottom: 0; width: 100%; z-index: 75; }
   .toast-host { left: 10px; right: 10px; bottom: calc(var(--nav-h) + 78px); align-items: stretch; }
+  /* The global `max-width: min(420px, 46vw)` clamps a phone toast to ~190px,
+     which is narrower than its own message and forces a 4-line pill. On a phone
+     the toast spans the column and wraps once, as a card rather than a capsule. */
+  .toast {
+    max-width: 100%;
+    border-radius: 12px;
+    padding: 9px 12px;
+    line-height: 1.35;
+  }
   /* The full player is a takeover: a toast in the middle of the lyrics pane
      covers the very content the pane exists to show. Dock them to the bottom
      edge instead and cap how much stack can appear at once. */

@@ -11,6 +11,8 @@ pub mod deezer;
 pub mod itunes;
 pub mod local;
 pub mod lyrics;
+pub mod openverse;
+pub mod radio;
 
 use crate::models::{Album, Artist, Playlist, Track};
 use std::future::Future;

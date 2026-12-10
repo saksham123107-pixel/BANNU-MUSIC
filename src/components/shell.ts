@@ -2,7 +2,7 @@
  * queue drawer, mobile mini-player and toasts. */
 import { player, type PlayerSnapshot } from "../core/player";
 import { escapeHtml, h, clamp } from "../lib/dom";
-import { artworkFallback, formatTime } from "../lib/format";
+import { artworkFallback, formatTime, isLiveStream } from "../lib/format";
 import { icon } from "../lib/icons";
 import { api } from "../lib/ipc";
 import type { Track } from "../lib/types";
@@ -69,6 +69,7 @@ export class Shell {
   private currentRoute = "home";
   private unsubscribe: (() => void) | null = null;
   private seekDragging = false;
+  private lastLive = false;
 
   constructor(private navigate: (route: string, param?: string) => void) {
     // ── sidebar ────────────────────────────────────────────────────────
@@ -263,10 +264,10 @@ export class Shell {
     btns.append(shuffle, prev, play, next, repeat);
 
     const progRow = h("div", { class: "progress-row" });
-    const cur = h("span", { class: "time", text: "0:00" });
+    const cur = h("span", { class: "time time-cur", text: "0:00" });
     const scrub = h("div", { class: "scrub", role: "slider", "aria-label": "Seek", tabindex: "0" });
     scrub.innerHTML = `<div class="scrub-track"><div class="scrub-buffer" style="width:0%"></div><div class="scrub-fill" style="width:0%"></div></div><div class="scrub-thumb" style="left:0%"></div>`;
-    const total = h("span", { class: "time", text: "0:00" });
+    const total = h("span", { class: "time time-total", text: "0:00" });
     this.wireScrub(scrub);
     progRow.append(cur, scrub, total);
     transport.append(btns, progRow);
@@ -468,10 +469,10 @@ export class Shell {
     btns.append(shuffle, prev, play, next, repeat);
 
     const progRow = h("div", { class: "progress-row", style: "max-width:none;margin-top:22px" });
-    const cur = h("span", { class: "time", text: "0:00" });
+    const cur = h("span", { class: "time time-cur", text: "0:00" });
     const scrub = h("div", { class: "scrub", role: "slider", "aria-label": "Seek" });
     scrub.innerHTML = `<div class="scrub-track"><div class="scrub-buffer" style="width:0%"></div><div class="scrub-fill" style="width:0%"></div></div><div class="scrub-thumb" style="left:0%"></div>`;
-    const total = h("span", { class: "time", text: "0:00" });
+    const total = h("span", { class: "time time-total", text: "0:00" });
     this.wireScrub(scrub);
     progRow.append(cur, scrub, total);
     controls.append(btns, progRow);
@@ -672,8 +673,18 @@ export class Shell {
     // Lyric highlight is part of progress: one class toggle per second-ish
     // change, and a no-op when the containing line has not changed.
     if (this.fullplayer.classList.contains("open")) this.tickLyrics(snap.currentMs);
+    // Live streams (internet radio) have no duration and cannot be seeked, so
+    // the bar would be a permanently-empty lie. Show a LIVE marker instead.
+    const live = track ? isLiveStream(track.provider) : false;
+    if (live !== this.lastLive) {
+      this.lastLive = live;
+      this.playerbar.classList.toggle("is-live", live);
+      this.fullplayer.classList.toggle("is-live", live);
+      this.fullEls.total.textContent = live ? "LIVE" : this.fullEls.total.textContent;
+      p.total.textContent = live ? "LIVE" : p.total.textContent;
+    }
     const dur = snap.durationMs || track?.durationMs || 0;
-    if (!this.seekDragging) {
+    if (!this.seekDragging && !live) {
       const frac = dur > 0 ? clamp(snap.currentMs / dur, 0, 1) : 0;
       const scrubs = [p.scrub, this.fullEls.scrub];
       for (const el of scrubs) {
@@ -686,7 +697,9 @@ export class Shell {
       if (buffer) buffer.style.width = `${clamp(snap.buffered, 0, 100)}%`;
       if (track) this.updatePositionState(snap);
     }
-    const curText = formatTime(snap.currentMs);
+    // A live stream has no timeline: its clock reads the connection state, not a
+    // position. Computed after the live block above so it is not overwritten.
+    const curText = live ? (snap.playing ? "LIVE" : "Paused") : formatTime(snap.currentMs);
     if (curText !== this.lastCurText) {
       this.lastCurText = curText;
       p.cur.textContent = curText;
@@ -694,7 +707,7 @@ export class Shell {
       const prog = this.miniplayer.querySelector<HTMLElement>(".mini-progress span");
       if (prog) prog.style.width = `${dur > 0 ? clamp((snap.currentMs / dur) * 100, 0, 100) : 0}%`;
     }
-    const totalText = formatTime(dur);
+    const totalText = live ? "LIVE" : formatTime(dur);
     if (totalText !== this.lastTotalText) {
       this.lastTotalText = totalText;
       p.total.textContent = totalText;

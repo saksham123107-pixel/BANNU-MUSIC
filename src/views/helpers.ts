@@ -1,7 +1,7 @@
 /** Shared building blocks for the screen modules. */
 import { player } from "../core/player";
 import { artworkEl, escapeHtml, h } from "../lib/dom";
-import { artworkFallback, formatCount, initials } from "../lib/format";
+import { artworkFallback, formatCount, initials, isLiveStream } from "../lib/format";
 import { icon } from "../lib/icons";
 import type { Album, Artist, Shelf, Track } from "../lib/types";
 import { audioTag, toast } from "../components/ui";
@@ -46,7 +46,9 @@ export function trackCard(track: Track, context: Track[]): HTMLElement {
       track.artwork && !track.artwork.startsWith("localart:") ? track.artwork : null,
       `${track.title} artwork`,
       artworkFallback(track),
-      initials(track.artist || track.title),
+      // A radio station has no cover art: its own name is the identifying mark,
+      // not the country (which collapsed every station to a single "I").
+      initials(isLiveStream(track.provider) ? track.title : track.artist || track.title),
     ),
   );
   const fab = h("span", { class: "play-fab" });
@@ -57,7 +59,11 @@ export function trackCard(track: Track, context: Track[]): HTMLElement {
   const meta = h("div", { class: "meta", text: track.artist || "Unknown artist" });
   card.append(title, meta);
   if (track.audio === "preview") {
-    const badge = h("span", { class: "tag preview", style: "position:absolute;top:18px;right:18px;backdrop-filter:blur(8px)", text: "30s" });
+    const badge = h("span", { class: "tag preview", style: "position:absolute;top:18px;right:18px;text-transform:none", text: "30s" });
+    card.append(badge);
+  } else if (isLiveStream(track.provider)) {
+    // Say what this actually is: an always-on stream, not a seekable track.
+    const badge = h("span", { class: "tag live", title: "Live internet radio — cannot be seeked", text: "● LIVE" });
     card.append(badge);
   }
   card.addEventListener("click", () => {

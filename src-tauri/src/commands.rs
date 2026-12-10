@@ -3,7 +3,7 @@
 //! Every command returns `Result<T, String>`: the frontend shows `error.message`
 //! verbatim, so failures stay honest instead of becoming empty lists.
 
-use crate::models::{Album, Playlist, ProviderStatus, SearchResults, Shelf, Track};
+use crate::models::{Album, AudioKind, Playlist, ProviderStatus, SearchResults, Shelf, Track};
 use crate::providers::local::{Local, AUDIO_EXTS};
 use crate::state::AppState;
 use serde::Serialize;
@@ -46,42 +46,90 @@ pub async fn search(state: State<'_, AppState>, query: String, limit: Option<usi
 
     // Deliberate providers: excluded from the generic fan-out because producing
     // track results costs a request per item (see
-    // `MusicProvider::in_search_fanout`). One query is still worth making —
-    // openly licensed music is often the only place a full-length version of an
-    // old or rare song exists.
-    let archive = {
-        let provider = state
-            .agg()
-            .providers()
-            .iter()
-            .find(|p| p.id() == "archive")
-            .cloned();
-        match provider {
-            Some(p) => {
-                let q = q.clone();
-                // Time-boxed: a slow Archive must never make search feel broken,
-                // and a timeout is a miss, not an error.
-                let fut = async move { p.search_tracks(&q, 12).await.unwrap_or_default() };
-                match tokio::time::timeout(std::time::Duration::from_millis(2_500), fut).await {
-                    Ok(list) => list,
-                    Err(_) => Vec::new(),
+    // `MusicProvider::in_search_fanout`). One query each is still worth making —
+    // openly licensed music is often the only place a *full-length* version of
+    // an old or rare song exists, which is exactly what the 30-second preview
+    // providers cannot offer. Both are time-boxed in parallel: a timeout is a
+    // miss, never an error, and a slow Archive must not make search feel broken.
+    let extra: Vec<Track> = {
+        let agg = state.agg();
+        let q = q.clone();
+        let cap = limit.unwrap_or(50).min(50);
+        async move {
+            // Resolve both provider handles up front so the two searches are
+            // genuinely concurrent, and clone the query for each.
+            let openverse = agg.providers().iter().find(|p| p.id() == "openverse").cloned();
+            let archive = agg.providers().iter().find(|p| p.id() == "archive").cloned();
+            let q_ov = q.clone();
+            let q_ar = q;
+            let ov_fut = async move {
+                match openverse {
+                    Some(p) => p.search_tracks(&q_ov, 16.min(cap)).await.unwrap_or_default(),
+                    None => Vec::new(),
                 }
+            };
+            let ar_fut = async move {
+                match archive {
+                    Some(p) => p.search_tracks(&q_ar, 8.min(cap)).await.unwrap_or_default(),
+                    None => Vec::new(),
+                }
+            };
+            // Time-boxed: a slow source is a miss, never an error page.
+            match tokio::time::timeout(
+                std::time::Duration::from_millis(2_800),
+                futures_util::future::join(ov_fut, ar_fut),
+            )
+            .await
+            {
+                Ok((ov, ar)) => ov.into_iter().chain(ar).collect(),
+                Err(_) => Vec::new(),
             }
-            None => Vec::new(),
         }
-    };
-    if !archive.is_empty() {
-        let seen: std::collections::HashSet<String> =
-            results.tracks.iter().map(|t| t.id.clone()).collect();
-        // Openly licensed material goes last: local files first, then
-        // full-length providers, then previews, then the Archive, so a
-        // mainstream match is not displaced by a tribute recording.
-        results
+    }
+    .await;
+
+    if !extra.is_empty() {
+        // The 30-second fix, done without disturbing the ranking the user
+        // expects: the results list keeps its order. Where a *full-length*
+        // copy of a song already in the list exists, that row is upgraded in
+        // place, so pressing play gives the whole track instead of 0:30.
+        // Everything else is appended below, never promoted above a mainstream
+        // match.
+        let mut full_by_key: std::collections::HashMap<String, Track> = std::collections::HashMap::new();
+        for track in &extra {
+            full_by_key
+                .entry(track.match_key())
+                .or_insert_with(|| track.clone());
+        }
+        let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for slot in results.tracks.iter_mut() {
+            if slot.audio == AudioKind::Full {
+                continue;
+            }
+            let key = slot.match_key();
+            if let Some(better) = full_by_key.get(&key) {
+                used.insert(key);
+                // Keep the position; adopt the playable source.
+                *slot = better.clone();
+            }
+        }
+        let seen: std::collections::HashSet<String> = results
             .tracks
-            .extend(archive.into_iter().filter(|t| !seen.contains(&t.id)));
-        results.tracks.truncate(limit.unwrap_or(50) + 12);
-        if !results.providers_ok.iter().any(|p| p == "archive") {
-            results.providers_ok.push("archive".into());
+            .iter()
+            .map(|t| t.match_key())
+            .collect();
+        for track in extra {
+            let key = track.match_key();
+            if used.contains(&key) || seen.contains(&key) {
+                continue;
+            }
+            results.tracks.push(track);
+        }
+        results.tracks.truncate(limit.unwrap_or(50) + 24);
+        for id in ["openverse", "archive"] {
+            if !results.providers_ok.iter().any(|p| p == id) {
+                results.providers_ok.push(id.to_string());
+            }
         }
     }
     Ok(results)
@@ -111,16 +159,26 @@ pub async fn album_tracks(state: State<'_, AppState>, album_id: String) -> Resul
 }
 
 /// Trending tracks from a named provider, fetched directly from the aggregator's
-/// provider list. Used for sources that opted out of the generic fan-out.
-async fn archive_trending(agg: &crate::aggregator::Aggregator, limit: usize) -> Vec<Track> {
-    let provider = agg
-        .providers()
-        .iter()
-        .find(|p| p.id() == "archive")
-        .cloned();
-    match provider {
-        Some(p) => p.trending(limit).await.unwrap_or_default(),
-        None => Vec::new(),
+/// provider list. Used for sources that opted out of the generic fan-out and
+/// therefore never appear in a blended search — they get their own labelled
+/// shelf instead. Time-boxed so a slow provider cannot delay Home.
+async fn provider_trending(
+    agg: &crate::aggregator::Aggregator,
+    id: &str,
+    limit: usize,
+    budget_ms: u64,
+) -> Vec<Track> {
+    let provider = agg.providers().iter().find(|p| p.id() == id).cloned();
+    let Some(p) = provider else { return Vec::new() };
+    match tokio::time::timeout(
+        std::time::Duration::from_millis(budget_ms),
+        p.trending(limit),
+    )
+    .await
+    {
+        Ok(Ok(list)) => list,
+        // A slow or failing source is an empty shelf, never an error page.
+        _ => Vec::new(),
     }
 }
 
@@ -175,13 +233,24 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
         let agg = agg.clone();
         async move { agg.trending(20).await }
     };
-    // Internet Archive is queried directly rather than through the aggregator's
-    // mixed search: its catalogue is a different *kind* of audio (openly
-    // licensed, full-length) and deserves its own labelled shelf instead of
-    // being blended invisibly into the mainstream rows.
-    let archive_fut = {
+    // Openly licensed and live sources are queried directly rather than through
+    // the aggregator's mixed search: they are a different *kind* of audio
+    // (full-length, free) and deserve labelled shelves instead of being blended
+    // invisibly into the mainstream rows. All three run concurrently.
+    let free_fut = {
         let agg = agg.clone();
-        async move { archive_trending(&agg, 12).await }
+        async move {
+            let (archive, openverse) = futures_util::future::join(
+                provider_trending(&agg, "archive", 12, 3_000),
+                provider_trending(&agg, "openverse", 12, 3_000),
+            )
+            .await;
+            (archive, openverse)
+        }
+    };
+    let radio_fut = {
+        let agg = agg.clone();
+        async move { provider_trending(&agg, "radio", 12, 3_000).await }
     };
     let artist_futs = artists.iter().map(|artist| {
         let agg = agg.clone();
@@ -197,13 +266,15 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
         async move { (genre, agg.by_genre(genre, 12).await) }
     });
 
-    let (trending, archive, artist_rows, genre_rows) = futures_util::future::join4(
-        trending_fut,
-        archive_fut,
-        futures_util::future::join_all(artist_futs),
-        futures_util::future::join_all(genre_futs),
-    )
-    .await;
+    let (trending, (archive, openverse), radio, artist_rows, genre_rows) =
+        futures_util::future::join5(
+            trending_fut,
+            free_fut,
+            radio_fut,
+            futures_util::future::join_all(artist_futs),
+            futures_util::future::join_all(genre_futs),
+        )
+        .await;
 
     if !trending.is_empty() {
         shelves.push(Shelf {
@@ -222,6 +293,25 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
             title: "Free & openly licensed".into(),
             subtitle: Some("Internet Archive · full-length, Creative Commons".into()),
             tracks: archive,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
+    if openverse.len() >= 4 {
+        shelves.push(Shelf {
+            title: "Independent & CC-licensed".into(),
+            subtitle: Some("Openverse · complete songs, artist-credited".into()),
+            tracks: openverse,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
+    // Live radio: no seek, no duration, but never a 30-second cut-off.
+    if radio.len() >= 4 {
+        shelves.push(Shelf {
+            title: "Live radio".into(),
+            subtitle: Some("Radio Browser · always-on streams".into()),
+            tracks: radio,
             albums: Vec::new(),
             artists: Vec::new(),
         });
@@ -278,16 +368,24 @@ pub async fn explore(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
         let title = *title;
         async move { (title, agg.search(query, *limit).await) }
     });
-    // Internet Archive gets its own discovery row: it is excluded from the
-    // generic fan-out, and openly licensed music is a genuinely different
-    // browsing proposition (full albums, netlabels, 78 rpm transfers).
-    let archive_row = {
+    // Sources excluded from the generic fan-out get their own discovery rows:
+    // openly licensed music and live radio are genuinely different browsing
+    // propositions (full albums, netlabels, 78 rpm transfers, always-on
+    // stations) and are worth a labelled shelf rather than a silent blend.
+    let extra_rows = {
         let agg = agg.clone();
-        async move { archive_trending(&agg, 14).await }
+        async move {
+            futures_util::future::join3(
+                provider_trending(&agg, "archive", 14, 3_500),
+                provider_trending(&agg, "openverse", 14, 3_500),
+                provider_trending(&agg, "radio", 14, 3_500),
+            )
+            .await
+        }
     };
-    let (results, archive) = futures_util::future::join(
+    let (results, (archive, openverse, radio)) = futures_util::future::join(
         futures_util::future::join_all(futures),
-        archive_row,
+        extra_rows,
     )
     .await;
 
@@ -297,6 +395,24 @@ pub async fn explore(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
             title: "Openly licensed".into(),
             subtitle: Some("Internet Archive · free to play in full".into()),
             tracks: archive,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
+    if openverse.len() >= 4 {
+        shelves.push(Shelf {
+            title: "Independent & CC-licensed".into(),
+            subtitle: Some("Openverse · complete songs, artist-credited".into()),
+            tracks: openverse,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
+    if radio.len() >= 4 {
+        shelves.push(Shelf {
+            title: "Live radio".into(),
+            subtitle: Some("Radio Browser · always-on streams".into()),
+            tracks: radio,
             albums: Vec::new(),
             artists: Vec::new(),
         });

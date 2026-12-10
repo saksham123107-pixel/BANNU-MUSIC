@@ -61,6 +61,20 @@ jobs:
           set -o pipefail
           cargo test --all-targets 2>&1 | tee test.log
 
+      # The agent sandbox has no Rust toolchain and cannot read job logs, so a
+      # failing test is surfaced as an annotation (readable through the API)
+      # instead of being buried in the log.
+      - name: Surface failing tests
+        if: failure()
+        working-directory: src-tauri
+        run: |
+          if [ -f test.log ]; then
+            grep -E "^(failures:|    [a-z_:]+$|---- .* stdout ----|thread .* panicked|error\[E[0-9]+\]|error: )" test.log \
+              | head -40 | while IFS= read -r line; do
+                echo "::error title=rust-test::${line}"
+              done
+          fi
+
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
         continue-on-error: true

@@ -31,6 +31,11 @@ export function capabilityLabel(kind: AudioKind | string | null | undefined): st
   }
 }
 
+/** True for sources that are a continuous stream: no seek, no duration. */
+export function isLiveStream(provider: string): boolean {
+  return provider === "radio";
+}
+
 export function providerLabel(provider: string): string {
   switch (provider) {
     case "audius":
@@ -41,6 +46,10 @@ export function providerLabel(provider: string): string {
       return "iTunes";
     case "archive":
       return "Internet Archive";
+    case "openverse":
+      return "Openverse";
+    case "radio":
+      return "Radio";
     case "local":
       return "Local";
     default:

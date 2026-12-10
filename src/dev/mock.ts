@@ -53,6 +53,22 @@ const TRACKS: Track[] = [
   t("deezer:d12", "Zinda Banda", "Anirudh Ravichander", "Jawan", "preview", 258_000),
 ];
 
+/** Openly licensed and live sources, so the new shelves can be seen in dev. */
+const FREE_TRACKS: Track[] = [
+  t("openverse:ov1", "Bollywood Hills - Female Mix", "Hasenchat", "Bollywood Hills", "full", 317_000),
+  t("openverse:ov2", "Bollywood - Chillout Mix", "Hasenchat", "Bollywood Hills", "full", 347_000),
+  t("archive:ar1", "Dark Halloween", "Stanislav Barantsov", "Dark Halloween", "full", 54_000),
+  t("openverse:ov3", "Monsoon Ragas", "Tansen Project", "Monsoon", "full", 284_000),
+  t("archive:ar2", "Midnight Raga", "Various", "Raga Transfers", "full", 192_000),
+];
+
+const RADIO_TRACKS: Track[] = [
+  t("radio:r1", "Hindi Gold Radio", "India", "bollywood · hindi · oldies", "full", 0),
+  t("radio:r2", "Fnf.Fm Hindi", "India", "bollywood", "full", 0),
+  t("radio:r3", "Radio Mirchi", "India", "hindi · hits", "full", 0),
+  t("radio:r4", "Punjabi Radio", "India", "punjabi · bhangra", "full", 0),
+];
+
 const shelf = (title: string, subtitle: string | null, tracks: Track[]): Shelf => ({
   title,
   subtitle,
@@ -91,6 +107,9 @@ const homeShelves = (): Shelf[] => [
   shelf("Jump back in", "Recently played", TRACKS.slice(0, 8)),
   shelf("Liked songs", "12 tracks", TRACKS.slice(2, 10)),
   shelf("Trending now", "From Audius", TRACKS),
+  shelf("Free & openly licensed", "Internet Archive · full-length, Creative Commons", FREE_TRACKS.slice(0, 3)),
+  shelf("Independent & CC-licensed", "Openverse · complete songs, artist-credited", FREE_TRACKS.slice(0, 2).concat(FREE_TRACKS.slice(3))),
+  shelf("Live radio", "Radio Browser · always-on streams", RADIO_TRACKS),
   shelf("Bollywood", "Popular right now", TRACKS.slice(4, 12)),
   shelf("Punjabi", "Popular right now", TRACKS.slice(1, 9)),
   shelf("On this device", "37 files", TRACKS.slice(0, 6).map((x) => ({ ...x, audio: "full" as const, provider: "local" }))),
@@ -99,6 +118,8 @@ const homeShelves = (): Shelf[] => [
 const handlers: Record<string, (args: any) => unknown> = {
   home: () => homeShelves(),
   explore: () => [
+    shelf("Openly licensed", "Internet Archive · free to play in full", FREE_TRACKS),
+    shelf("Live radio", "Radio Browser · always-on streams", RADIO_TRACKS),
     shelf("Charts", "What people are playing", TRACKS),
     shelf("Hindi hits", null, TRACKS.slice(1, 9)),
     shelf("Tamil hits", null, TRACKS.slice(3, 11)),
@@ -146,6 +167,9 @@ const handlers: Record<string, (args: any) => unknown> = {
     { id: "audius", name: "Audius", enabled: true, capability: "full", note: "Open Audio Protocol — full songs.", healthy: true },
     { id: "deezer", name: "Deezer", enabled: true, capability: "preview", note: "90M+ catalogue, 30s previews.", healthy: true },
     { id: "itunes", name: "iTunes Store", enabled: true, capability: "preview", note: "Apple catalogue, 30s previews.", healthy: true },
+    { id: "archive", name: "Internet Archive", enabled: true, capability: "full", note: "Public-domain and Creative-Commons audio, full-length.", healthy: true },
+    { id: "openverse", name: "Openverse", enabled: true, capability: "full", note: "Openly licensed music from Jamendo and others.", healthy: true },
+    { id: "radio", name: "Radio Browser", enabled: true, capability: "full", note: "~50,000 live internet radio stations.", healthy: true },
     { id: "local", name: "Local files", enabled: true, capability: "local", note: "Your own files.", healthy: true },
   ],
   provider_health: () => [],
