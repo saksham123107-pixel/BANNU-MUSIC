@@ -207,6 +207,19 @@ export class Shell {
     main.append(this.topbar, this.scrollArea);
     root.append(this.sidebar, main, this.bottomnav, this.playerbar, this.miniplayer);
     document.body.append(this.fullplayer, this.queuePanel);
+    // Lyric line offsets only change when the pane's width/height changes, so
+    // one listener invalidates the cache instead of measuring on every tick.
+    let resizeRaf = 0;
+    window.addEventListener(
+      "resize",
+      () => {
+        cancelAnimationFrame(resizeRaf);
+        resizeRaf = requestAnimationFrame(() => {
+          this.lyricGeom = null;
+        });
+      },
+      { passive: true },
+    );
     return;
   }
 
@@ -617,6 +630,8 @@ export class Shell {
         );
       }
       if (track) p.cover.classList.remove("idle");
+      // Only rebuild the whole full-player on a track change — it is dominated
+      // by `artBox` + `artworkFallback` and has no business running per tick.
       this.syncFullPlayer(snap);
       this.syncMiniPlayer(snap);
     }
@@ -654,6 +669,9 @@ export class Shell {
     }
 
     // ── progress: style writes only ─────────────────────────────────────
+    // Lyric highlight is part of progress: one class toggle per second-ish
+    // change, and a no-op when the containing line has not changed.
+    if (this.fullplayer.classList.contains("open")) this.tickLyrics(snap.currentMs);
     const dur = snap.durationMs || track?.durationMs || 0;
     if (!this.seekDragging) {
       const frac = dur > 0 ? clamp(snap.currentMs / dur, 0, 1) : 0;
@@ -757,8 +775,26 @@ export class Shell {
   private lyricsFor: string | null = null;
   /** Kept for the lyric pane's loading/empty/error styling hooks. */
   private lyricsState: "idle" | "loading" | "ok" | "none" | "error" = "idle";
+  /** Synced lyric lines currently mounted, in time order. */
+  private lyricLines: Array<{ at: number; el: HTMLElement }> = [];
+  /**
+   * Cached `offsetTop` of each line, measured in ONE batch after mount.
+   *
+   * Measuring per highlight would read layout right after writing a class and
+   * force a synchronous re-layout of the whole 3-pane workspace on every lyric
+   * change — measured at ~600 ms worst-frame with the player open. The geometry
+   * is invalidated on resize instead, which is the only time it can change.
+   */
+  private lyricGeom: number[] | null = null;
+  /** Index of the highlighted line; -1 when nothing has been highlighted yet. */
+  private lyricActive = -1;
   private fullQueueSig = "";
 
+  /**
+   * Track-level full-player rebuild. Deliberately NOT called per tick: it
+   * builds artwork (an `artBox` element plus a seeded gradient) and the player
+   * already has a cheap per-tick path for progress and the transport icon.
+   */
   private syncFullPlayer(snap: PlayerSnapshot): void {
     const e = this.fullEls;
     const track: Track | null = snap.track;
@@ -779,14 +815,6 @@ export class Shell {
     e.shuffle.classList.toggle("on", snap.shuffle);
     e.repeat.classList.toggle("on", snap.repeat !== "off");
     e.repeat.innerHTML = icon(snap.repeat === "one" ? "repeatOne" : "repeat", 20);
-    const dur = snap.durationMs || track.durationMs || 0;
-    const frac = dur > 0 ? clamp(snap.currentMs / dur, 0, 1) : 0;
-    const f = e.scrub.querySelector<HTMLElement>(".scrub-fill");
-    const t = e.scrub.querySelector<HTMLElement>(".scrub-thumb");
-    if (f) f.style.width = `${frac * 100}%`;
-    if (t) t.style.left = `${frac * 100}%`;
-    e.cur.textContent = formatTime(snap.currentMs);
-    e.total.textContent = formatTime(dur);
 
     // Panes are populated once per track (guarded by id), never per tick.
     this.loadLyricsFor(track);
@@ -795,47 +823,126 @@ export class Shell {
 
   /** Loads lyrics into the sidecar pane once per track. */
   private loadLyricsFor(track: Track): void {
-    if (this.lyricsFor === track.id && this.lyricsState === "ok") return;
+    if (this.lyricsFor === track.id && (this.lyricsState === "ok" || this.lyricsState === "none")) return;
     this.lyricsFor = track.id;
     this.lyricsState = "loading";
     this.fullLyricsNote.textContent = "";
-    this.lyricsState = "loading";
     this.fullLyricsBody.dataset.state = "loading";
-    this.fullLyricsBody.replaceChildren(
-      h("div", { class: "lyrics-skeleton" }),
-    );
+    this.lyricLines = [];
+    this.lyricActive = -1;
+    this.fullLyricsBody.replaceChildren(h("div", { class: "lyrics-skeleton" }));
 
     api
       .lyrics(track)
       .then((res) => {
         if (this.lyricsFor !== track.id) return; // track changed meanwhile
+        const synced = res.synced ?? [];
         const text = (res.text ?? "").trim();
-        if (!text) {
-          this.lyricsState = "none";
-        this.fullLyricsBody.dataset.state = "none";
-          this.fullLyricsNote.textContent = res.note ?? "";
-          const empty = h("div", { class: "lyrics-hint" });
-          empty.innerHTML = `${icon("lyrics", 22)}<p>No lyrics available for this track.</p>
-            <p class="sub">Lyrics come from the provider's catalogue. Instrumental tracks,
-            and many licensed releases, have none.</p>`;
-          this.fullLyricsBody.replaceChildren(empty);
+        this.fullLyricsNote.textContent = res.note ?? (res.source ? res.source : "");
+
+        if (synced.length > 0) {
+          this.lyricsState = "ok";
+          this.fullLyricsBody.dataset.state = "ok";
+          this.renderSyncedLyrics(synced, res.sourceUrl ?? null);
           return;
         }
-        this.lyricsState = "ok";
-        this.fullLyricsBody.dataset.state = "ok";
-        this.fullLyricsNote.textContent = res.source || "";
-        const pre = h("div", { class: "lyrics-text", text });
-        this.fullLyricsBody.replaceChildren(pre);
+        if (text) {
+          this.lyricsState = "ok";
+          this.fullLyricsBody.dataset.state = "ok";
+          this.fullLyricsBody.replaceChildren(h("div", { class: "lyrics-text", text }));
+          return;
+        }
+        this.lyricsState = "none";
+        this.fullLyricsBody.dataset.state = "none";
+        const empty = h("div", { class: "lyrics-hint" });
+        empty.innerHTML = `${icon("lyrics", 22)}<p>No lyrics for this track yet.</p>
+          <p class="sub">LRCLIB is community-maintained, so newer and regional releases are
+          sometimes missing. Instrumental tracks have none by definition.</p>`;
+        this.fullLyricsBody.replaceChildren(empty);
       })
       .catch(() => {
         if (this.lyricsFor !== track.id) return;
         this.lyricsState = "error";
         this.fullLyricsBody.dataset.state = "error";
+        this.lyricLines = [];
         const el = h("div", { class: "lyrics-hint" });
         el.innerHTML = `${icon("wifiOff", 22)}<p>Could not load lyrics.</p>
-          <p class="sub">The lyrics service did not answer.</p>`;
+          <p class="sub">The lyrics service did not answer. Playback is unaffected.</p>`;
         this.fullLyricsBody.replaceChildren(el);
       });
+  }
+
+  /**
+   * Mounts time-synced lines. Each line is one node and the active line is
+   * toggled with a class — no re-render per tick, no layout thrash.
+   */
+  private renderSyncedLyrics(
+    lines: Array<{ timeMs: number; text: string }>,
+    sourceUrl: string | null,
+  ): void {
+    const wrap = h("div", { class: "lyrics-synced" });
+    this.lyricLines = [];
+    this.lyricActive = -1;
+    for (const line of lines) {
+      const el = h("p", { class: "lyric-line", text: line.text || "\u00a0" });
+      el.dataset.at = String(line.timeMs);
+      wrap.append(el);
+      this.lyricLines.push({ at: line.timeMs, el });
+    }
+    if (sourceUrl) {
+      const credit = h("a", {
+        class: "lyrics-credit",
+        text: "Lyrics from LRCLIB",
+        href: sourceUrl,
+      });
+      credit.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        void import("@tauri-apps/plugin-opener")
+          .then((m) => m.openUrl(sourceUrl))
+          .catch(() => toast("Could not open the browser"));
+      });
+      wrap.append(credit);
+    }
+    this.fullLyricsBody.replaceChildren(wrap);
+    this.lyricGeom = null;
+    // Apply the current position immediately so the pane is not stale for a beat.
+    this.tickLyrics(player.snapshot().currentMs);
+  }
+
+  /** Highlights the line whose window contains the playhead. Pure class toggling. */
+  private tickLyrics(ms: number): void {
+    const lines = this.lyricLines;
+    if (lines.length === 0) return;
+    let idx = -1;
+    // Lines are sorted; a linear walk of ~60 entries per tick is cheaper than
+    // any DOM measurement, but avoid it entirely when the index cannot change.
+    if (this.lyricActive >= 0 && this.lyricActive < lines.length) {
+      const cur = lines[this.lyricActive];
+      const next = lines[this.lyricActive + 1];
+      if (ms >= cur.at && (!next || ms < next.at)) return;
+    }
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].at <= ms + 120) idx = i;
+      else break;
+    }
+    if (idx === this.lyricActive) return;
+    const prev = this.lyricActive >= 0 ? lines[this.lyricActive] : null;
+    if (prev) prev.el.classList.remove("active");
+    this.lyricActive = idx;
+    if (idx < 0) return;
+    lines[idx].el.classList.add("active");
+    // Keep the active line in view. Geometry was measured once at mount, so
+    // this is a pure write — no layout read, no forced reflow.
+    if (!this.fullplayer.classList.contains("open")) return;
+    const body = this.fullLyricsBody;
+    if (this.lyricGeom === null) {
+      // One batched read for every line, then never again until the pane
+      // resizes. Cheap: a single layout pass at mount time.
+      this.lyricGeom = lines.map((l) => l.el.offsetTop);
+    }
+    const top = this.lyricGeom[idx] ?? 0;
+    const target = top - body.clientHeight / 2 + 28;
+    body.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
   }
 
   /** Renders the "Up next" pane; rebuilds only when the queue actually changes. */

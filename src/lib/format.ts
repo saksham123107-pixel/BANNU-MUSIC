@@ -39,6 +39,8 @@ export function providerLabel(provider: string): string {
       return "Deezer";
     case "itunes":
       return "iTunes";
+    case "archive":
+      return "Internet Archive";
     case "local":
       return "Local";
     default:

@@ -16,14 +16,20 @@ Honesty is the design constraint, so the source of every track is visible in the
 | **Audius** | Independent artists on the Open Audio Protocol | **Full songs** | No DRM; supports seeking (HTTP Range). Optional free API key raises the rate limit. |
 | **Deezer** | 90M+ tracks (largest open catalogue) | **30-second previews** | Used for search, artwork, charts. Full tracks require a Deezer licence. |
 | **iTunes Search** | Apple's catalogue, strong Indian-regional coverage | **30-second previews** | Metadata + artwork up to 600×600. |
+| **Internet Archive** | 157,000 openly licensed releases across the netlabel, live-music, music and 78 rpm collections | **Full songs** | Public-domain and Creative-Commons audio only. Every query requires a declared licence *and* a moderated music collection, so unauthorised uploads of commercial albums cannot appear. |
 | **Local files** | Your disk (MP3, FLAC, M4A, WAV, OGG, Opus, AIFF…) | **Full songs**, offline | Tags and embedded cover art are read from the files. |
+
+Lyrics come from **LRCLIB**, a free community database with time-synced lines. No key,
+no scraping: the player highlights the line that matches the playhead, and a miss is
+reported as a miss.
 
 A track row is labelled **Full**, **30s**, or **Local**. Tracks no provider can stream
 are shown but never given a working play button — the reason is available on hover.
 
-Nothing here bypasses DRM or a subscription. Full-length streaming comes from Audius,
-where artists publish their own audio; the preview providers are used strictly as
-catalogues and preview sources.
+Nothing here bypasses DRM or a subscription. Full-length streaming comes from Audius
+(artists publishing their own audio), the Internet Archive (openly licensed material)
+and your own files; the preview providers are used strictly as catalogues and preview
+sources.
 
 ## What works
 
@@ -45,8 +51,8 @@ catalogues and preview sources.
 
 ## What is deliberately not there
 
-- No lyrics for streamed tracks: a licensed lyrics provider is not integrated, so the
-  Lyrics screen shows embedded lyrics for local files and an honest note otherwise.
+- LRCLIB coverage is community-maintained: newer and regional releases are sometimes
+  missing, and instrumental tracks have no lyrics by definition. The pane says so.
 - No full-track downloads for licensed streaming services.
 - No account system, no telemetry, no analytics.
 
@@ -57,13 +63,13 @@ catalogues and preview sources.
 | | |
 |---|---|
 | ![Liked songs](docs/screens/liked-songs.png) | ![Library](docs/screens/library.png) |
-| ![Full player](docs/screens/full-player.png) | ![Queue](docs/screens/queue-panel.png) |
+| ![Full player](docs/screens/full-player.png) | ![Synced lyrics](docs/screens/lyrics.png) |
 | ![Album](docs/screens/album-detail.png) | ![Artist](docs/screens/artist-detail.png) |
 | ![Charts](docs/screens/charts.png) | ![Profile](docs/screens/profile.png) |
 | ![Settings](docs/screens/settings.png) | ![Explore](docs/screens/explore.png) |
 
 The expanded player is a three-pane workspace — now playing, a live lyrics
-sidecar, and the queue — rather than a single hero view:
+sidecar driven by LRCLIB timings, and the queue — rather than a single hero view:
 
 ![Player workspace](docs/screens/full-player.png)
 
@@ -209,7 +215,8 @@ you distribute publicly.
 ```
 src/                 TypeScript UI — 19+ screens, player engine, IPC bridge
 src-tauri/src/       Rust core
-  providers/         Audius, Deezer, iTunes, local-file adapters
+  providers/         Audius, Deezer, iTunes, Internet Archive, LRCLIB (lyrics),
+                     local-file adapters
   aggregator.rs      concurrent search, de-duplication, ranking, caching
   db.rs              SQLite: library, likes, playlists, history, settings
   cache.rs           offline previews (and why full streams are not cached)

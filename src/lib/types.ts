@@ -127,8 +127,17 @@ export interface CacheSummary {
   totalBytes: number;
 }
 
+/** One time-synced lyric line from LRCLIB. */
+export interface LyricLine {
+  timeMs: number;
+  text: string;
+}
+
 export interface LyricsResult {
   text?: string | null;
   source: string;
   note?: string | null;
+  /** Timed lines when the provider has them; empty for plain lyrics. */
+  synced?: LyricLine[];
+  sourceUrl?: string | null;
 }

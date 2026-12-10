@@ -87,7 +87,17 @@ impl Aggregator {
         }
 
         let mut handles = Vec::new();
-        for p in self.providers.clone() {
+        // Cheap providers only: see `MusicProvider::in_search_fanout`. A provider
+        // that opted out is still queried deliberately by the commands layer, so
+        // an empty `active` list is not a failure — it just means there is
+        // nothing to fan out here.
+        let active: Vec<_> = self
+            .providers
+            .iter()
+            .filter(|p| p.in_search_fanout())
+            .cloned()
+            .collect();
+        for p in active {
             let q = query.to_string();
             handles.push(tokio::spawn(async move {
                 // Three requests per provider, not four: `playlists()` queried a
@@ -157,7 +167,14 @@ impl Aggregator {
     /// Trending + discovery across providers, merged and ranked.
     pub async fn trending(&self, limit: usize) -> Vec<Track> {
         let mut handles = Vec::new();
-        for p in self.providers.clone() {
+        // Cheap providers only: see `MusicProvider::in_search_fanout`.
+        let active: Vec<_> = self
+            .providers
+            .iter()
+            .filter(|p| p.in_search_fanout())
+            .cloned()
+            .collect();
+        for p in active {
             handles.push(tokio::spawn(async move { p.trending(PER_PROVIDER_LIMIT).await }));
         }
         let mut all = Vec::new();

@@ -875,6 +875,44 @@ img { display: block; max-width: 100%; }
   overflow-wrap: break-word;
   padding-bottom: 20px;
 }
+/* Time-synced lyrics: the active line is the anchor of the whole pane, so it
+   gets the accent colour and full opacity while neighbours recede. Transitions
+   are colour/opacity only — no transform, no filter, nothing that repaints. */
+.lyrics-synced {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 20% 0 45%;
+}
+.lyric-line {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  font-size: clamp(15px, 1.28vw, 19px);
+  line-height: 1.55;
+  font-weight: 500;
+  color: var(--text-faint);
+  opacity: 0.55;
+  transition: color 180ms ease, opacity 180ms ease, background-color 180ms ease;
+  overflow-wrap: break-word;
+}
+.lyric-line.active {
+  color: var(--text);
+  opacity: 1;
+  font-weight: 620;
+  background: var(--accent-soft);
+}
+.lyrics-credit {
+  margin-top: 14px;
+  padding: 6px 10px;
+  align-self: flex-start;
+  font-size: 11px;
+  color: var(--text-faint);
+  text-decoration: none;
+  border-bottom: 1px dotted var(--line);
+}
+.lyrics-credit:hover { color: var(--accent); }
+
 .lyrics-hint {
   display: flex;
   flex-direction: column;
@@ -955,6 +993,10 @@ img { display: block; max-width: 100%; }
 }
 .fp-art {
   position: relative;
+  /* Width drives the square via aspect-ratio. `flex: 0 0 auto` is essential:
+     as a flex child in a column, the default `flex-shrink: 1` collapsed it to a
+     pill on phones where the pane's content is taller than the viewport. */
+  flex: 0 0 auto;
   width: min(34vh, 100%);
   aspect-ratio: 1;
   border-radius: var(--radius-lg);
@@ -1329,12 +1371,29 @@ img { display: block; max-width: 100%; }
 }
 
 @media (max-width: 820px) {
-  /* Phone: one pane at a time, artwork above, lyrics scrolling beneath. */
-  .fp-workspace { grid-template-columns: minmax(0, 1fr); }
-  .fp-pane + .fp-pane { border-left: 0; border-top: 1px solid var(--stroke); }
+  /* Phone: one column, and the column itself scrolls.
+     Stacking both panes inside the fixed-height workspace row meant `.fp-now`
+     was squeezed to ~337px while its content needed ~530px, so the transport
+     buttons were cut off. The workspace becomes a scrolling region instead:
+     artwork + transport first, then lyrics below, both fully reachable. */
+  .fp-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: min-content;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 24px;
+  }
+  .fp-pane { overflow: visible; }
+  .fp-pane + .fp-pane { border-left: 0; border-top: 1px solid var(--stroke); margin-top: 18px; }
   .fp-now { gap: 14px; justify-content: flex-start; }
-  .fp-lyrics { min-height: 34vh; }
-  .fp-art { width: min(26vh, 58vw); }
+  /* A phone cannot show artwork, transport and a paragraph at once; the walls
+     come from here. Lyrics are then given their own tall region so the synced
+     highlight has somewhere to live. */
+  .fp-art { width: min(26vh, 56vw); max-width: 210px; }
+  .fp-info h1 { font-size: 21px; }
+  .lyrics-body { max-height: none; overflow: visible; }
+  .lyrics-synced { padding: 8px 0 24px; }
 
   #app {
     grid-template-columns: minmax(0, 1fr);
@@ -1397,6 +1456,32 @@ img { display: block; max-width: 100%; }
   .miniplayer .mini-progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); }
   .queue-panel { bottom: 0; width: 100%; z-index: 75; }
   .toast-host { left: 10px; right: 10px; bottom: calc(var(--nav-h) + 78px); align-items: stretch; }
+  /* The full player is a takeover: a toast in the middle of the lyrics pane
+     covers the very content the pane exists to show. Dock them to the bottom
+     edge instead and cap how much stack can appear at once. */
+  .fullplayer.open ~ .toast-host,
+  body:has(.fullplayer.open) .toast-host {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom) + 10px);
+    left: 10px;
+    right: 10px;
+    align-items: stretch;
+    /* At most two cards may stack, so the stack can never swallow the pane. */
+    max-height: 25vh;
+    overflow: hidden;
+  }
+  /* Exactly one message while the player is open. Three stacked "could not
+     stream" pills covered half the lyrics on a 900px-tall phone; the newest
+     message is the only one a user can act on anyway. */
+  body:has(.fullplayer.open) .toast:not(:last-child) { display: none; }
+  body:has(.fullplayer.open) .toast {
+    font-size: 11.5px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    /* Solid, not translucent: these sit over lyric text. */
+    background: #232a27;
+    box-shadow: var(--shadow-2);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1675,3 +1760,12 @@ img { display: block; max-width: 100%; }
   font-variant-numeric: tabular-nums;
 }
 .stat-label { font-size: 11.5px; color: var(--text-faint); margin-top: 2px; }
+
+/* Full lyrics page: more air than the sidecar pane. */
+.lyrics-synced-page { padding: 8px 0 60px; gap: 4px; }
+.lyrics-synced-page .lyric-line {
+  font-size: clamp(17px, 2.1vw, 24px);
+  line-height: 1.5;
+  padding: 9px 14px;
+}
+.lyrics-synced-page .lyric-line.active { background: var(--accent-soft); }

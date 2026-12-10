@@ -151,8 +151,8 @@ fn safe_name(id: &str) -> String {
         .collect()
 }
 
-/// Embedded lyrics from a local file (USLT/©lyr). Remote providers expose no
-/// lyrics endpoint in this build, so those tracks return `Ok(None)`.
+/// Embedded lyrics from a local file (USLT/©lyr). Streamed tracks return
+/// `Ok(None)` here because their lyrics come from LRCLIB over the network.
 pub fn lyrics_for(track: &Track) -> Option<String> {
     if track.provider != "local" {
         return None;

@@ -160,10 +160,21 @@ const handlers: Record<string, (args: any) => unknown> = {
   }),
   get_setting: () => null,
   set_setting: () => null,
+  // Mirrors the real LRCLIB shape so the synced-lyrics pane can be developed in
+  // the browser. The lines are timings only; the words are placeholders.
   lyrics: () => ({
     text: null,
-    source: "none",
-    note: "No licensed lyrics provider connected",
+    source: "LRCLIB",
+    note: null,
+    sourceUrl: null,
+    synced: [
+      { timeMs: 0, text: "Demo lyrics line one" },
+      { timeMs: 6000, text: "Second line, timed to the music" },
+      { timeMs: 12000, text: "Third line highlights in copper" },
+      { timeMs: 18000, text: "Fourth line keeps the rhythm" },
+      { timeMs: 24000, text: "Fifth line scrolls into view" },
+      { timeMs: 30000, text: "Playback continues past the lyrics" },
+    ],
   }),
   resolve_track: () => ({ url: "https://example.invalid/a.mp3", kind: "full", title: "", artist: "" }),
   media_update: () => null,

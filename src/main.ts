@@ -17,6 +17,10 @@ import { toast } from "./components/ui";
 if (import.meta.env.DEV) {
   const { installDevBridge } = await import("./dev/mock");
   installDevBridge();
+  // Dev-only handle for automated UI checks (screenshot rig, perf runs). The
+  // playback CDNs are unreachable in CI sandboxes, so the scrub position has to
+  // be settable to verify that lyric highlighting follows the playhead.
+  (window as unknown as Record<string, unknown>).__bannu = { player };
 }
 
 const root = document.getElementById("app");

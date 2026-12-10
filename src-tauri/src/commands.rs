@@ -43,6 +43,47 @@ pub async fn search(state: State<'_, AppState>, query: String, limit: Option<usi
             results.providers_ok.push("local".into());
         }
     }
+
+    // Deliberate providers: excluded from the generic fan-out because producing
+    // track results costs a request per item (see
+    // `MusicProvider::in_search_fanout`). One query is still worth making —
+    // openly licensed music is often the only place a full-length version of an
+    // old or rare song exists.
+    let archive = {
+        let provider = state
+            .agg()
+            .providers()
+            .iter()
+            .find(|p| p.id() == "archive")
+            .cloned();
+        match provider {
+            Some(p) => {
+                let q = q.clone();
+                // Time-boxed: a slow Archive must never make search feel broken,
+                // and a timeout is a miss, not an error.
+                let fut = async move { p.search_tracks(&q, 12).await.unwrap_or_default() };
+                match tokio::time::timeout(std::time::Duration::from_millis(2_500), fut).await {
+                    Ok(list) => list,
+                    Err(_) => Vec::new(),
+                }
+            }
+            None => Vec::new(),
+        }
+    };
+    if !archive.is_empty() {
+        let seen: std::collections::HashSet<String> =
+            results.tracks.iter().map(|t| t.id.clone()).collect();
+        // Openly licensed material goes last: local files first, then
+        // full-length providers, then previews, then the Archive, so a
+        // mainstream match is not displaced by a tribute recording.
+        results
+            .tracks
+            .extend(archive.into_iter().filter(|t| !seen.contains(&t.id)));
+        results.tracks.truncate(limit.unwrap_or(50) + 12);
+        if !results.providers_ok.iter().any(|p| p == "archive") {
+            results.providers_ok.push("archive".into());
+        }
+    }
     Ok(results)
 }
 
@@ -67,6 +108,20 @@ pub async fn album_tracks(state: State<'_, AppState>, album_id: String) -> Resul
     agg.album_tracks(&album_id)
         .await
         .ok_or_else(|| format!("Album {album_id} could not be loaded"))
+}
+
+/// Trending tracks from a named provider, fetched directly from the aggregator's
+/// provider list. Used for sources that opted out of the generic fan-out.
+async fn archive_trending(agg: &crate::aggregator::Aggregator, limit: usize) -> Vec<Track> {
+    let provider = agg
+        .providers()
+        .iter()
+        .find(|p| p.id() == "archive")
+        .cloned();
+    match provider {
+        Some(p) => p.trending(limit).await.unwrap_or_default(),
+        None => Vec::new(),
+    }
 }
 
 /// Home screen: one call, several shelves, all from real provider data plus the
@@ -120,6 +175,14 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
         let agg = agg.clone();
         async move { agg.trending(20).await }
     };
+    // Internet Archive is queried directly rather than through the aggregator's
+    // mixed search: its catalogue is a different *kind* of audio (openly
+    // licensed, full-length) and deserves its own labelled shelf instead of
+    // being blended invisibly into the mainstream rows.
+    let archive_fut = {
+        let agg = agg.clone();
+        async move { archive_trending(&agg, 12).await }
+    };
     let artist_futs = artists.iter().map(|artist| {
         let agg = agg.clone();
         let artist = artist.clone();
@@ -134,8 +197,9 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
         async move { (genre, agg.by_genre(genre, 12).await) }
     });
 
-    let (trending, artist_rows, genre_rows) = futures_util::future::join3(
+    let (trending, archive, artist_rows, genre_rows) = futures_util::future::join4(
         trending_fut,
+        archive_fut,
         futures_util::future::join_all(artist_futs),
         futures_util::future::join_all(genre_futs),
     )
@@ -146,6 +210,18 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
             title: "Trending now".into(),
             subtitle: Some("From Audius".into()),
             tracks: trending,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
+
+    // Openly licensed audio, labelled for what it is. These tracks are
+    // full-length and free to play — a different promise from the preview rows.
+    if archive.len() >= 4 {
+        shelves.push(Shelf {
+            title: "Free & openly licensed".into(),
+            subtitle: Some("Internet Archive · full-length, Creative Commons".into()),
+            tracks: archive,
             albums: Vec::new(),
             artists: Vec::new(),
         });
@@ -202,9 +278,29 @@ pub async fn explore(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
         let title = *title;
         async move { (title, agg.search(query, *limit).await) }
     });
-    let results = futures_util::future::join_all(futures).await;
+    // Internet Archive gets its own discovery row: it is excluded from the
+    // generic fan-out, and openly licensed music is a genuinely different
+    // browsing proposition (full albums, netlabels, 78 rpm transfers).
+    let archive_row = {
+        let agg = agg.clone();
+        async move { archive_trending(&agg, 14).await }
+    };
+    let (results, archive) = futures_util::future::join(
+        futures_util::future::join_all(futures),
+        archive_row,
+    )
+    .await;
 
     let mut shelves = Vec::new();
+    if archive.len() >= 4 {
+        shelves.push(Shelf {
+            title: "Openly licensed".into(),
+            subtitle: Some("Internet Archive · free to play in full".into()),
+            tracks: archive,
+            albums: Vec::new(),
+            artists: Vec::new(),
+        });
+    }
     for (title, results) in results {
         if results.tracks.is_empty() {
             continue;
@@ -616,40 +712,79 @@ pub async fn cached_track_url(
 // ────────────────────────────── lyrics ───────────────────────────────────
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LyricsResult {
     pub text: Option<String>,
     pub source: String,
     pub note: Option<String>,
+    /// Time-synced lines (`{ timeMs, text }`). Empty when the provider only has
+    /// plain text, in which case the player renders `.text` without highlighting.
+    pub synced: Vec<crate::providers::lyrics::LyricLine>,
+    /// Attribution link, so the credit in the player can be clicked.
+    pub source_url: Option<String>,
 }
 
-/// Lyrics from the local file's embedded tags. Remote lyrics cannot be shown
-/// without a licensed lyrics provider, so those return an honest explanation
-/// instead of placeholder text.
+/// Lyrics, in priority order:
+///   1. lyrics embedded in a local file (offline, instant);
+///   2. LRCLIB, which returns real time-synced lyrics for streamed tracks.
+///
+/// A miss stays a miss: `note` explains it rather than inventing text.
 #[tauri::command]
 pub async fn lyrics(state: State<'_, AppState>, track: Track) -> Result<LyricsResult, String> {
+    let _ = &state;
     if track.provider == "local" {
         if let Some(text) = crate::cache::lyrics_for(&track) {
             return Ok(LyricsResult {
                 text: Some(text),
                 source: "embedded".into(),
                 note: None,
+                synced: Vec::new(),
+                source_url: None,
             });
         }
         return Ok(LyricsResult {
             text: None,
             source: "embedded".into(),
             note: Some("This file has no embedded lyrics.".into()),
+            synced: Vec::new(),
+            source_url: None,
         });
     }
-    let _ = state;
-    Ok(LyricsResult {
-        text: None,
-        source: "none".into(),
-        note: Some(
-            "Lyrics for streamed tracks need a licensed lyrics provider, which is not connected yet."
-                .into(),
-        ),
-    })
+
+    // Streamed track: ask LRCLIB. A network failure is reported as such, and a
+    // clean miss is reported as "not in the database".
+    match crate::providers::lyrics::LrcLib
+        .lookup(
+            &track.title,
+            &track.artist,
+            if track.album.is_empty() { None } else { Some(track.album.as_str()) },
+            track.duration_ms,
+            false,
+        )
+        .await
+    {
+        Ok(Some(found)) => Ok(LyricsResult {
+            text: found.plain,
+            source: found.source,
+            note: None,
+            synced: found.synced,
+            source_url: found.url,
+        }),
+        Ok(None) => Ok(LyricsResult {
+            text: None,
+            source: "lrclib".into(),
+            note: Some("No lyrics in the LRCLIB database for this track yet.".into()),
+            synced: Vec::new(),
+            source_url: None,
+        }),
+        Err(e) => Ok(LyricsResult {
+            text: None,
+            source: "lrclib".into(),
+            note: Some(format!("Could not reach LRCLIB: {e}")),
+            synced: Vec::new(),
+            source_url: None,
+        }),
+    }
 }
 
 // ────────────────────────────── helpers used above ───────────────────────

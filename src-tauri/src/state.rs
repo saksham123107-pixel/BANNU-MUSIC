@@ -7,7 +7,10 @@
 
 use crate::aggregator::Aggregator;
 use crate::db::Db;
-use crate::providers::{audius::Audius, deezer::Deezer, itunes::ITunes, local::Local, MusicProvider};
+use crate::providers::{
+    archive::InternetArchive, audius::Audius, deezer::Deezer, itunes::ITunes, local::Local,
+    MusicProvider,
+};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
@@ -37,6 +40,7 @@ impl AppState {
             Arc::new(Audius::new(audius_key)),
             Arc::new(Deezer),
             Arc::new(ITunes),
+            Arc::new(InternetArchive),
             Arc::new(Local),
         ];
         let mut guard = self.aggregator.write().unwrap_or_else(|e| e.into_inner());

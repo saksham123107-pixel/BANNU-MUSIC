@@ -1,7 +1,7 @@
 {
   "name": "bannu-music",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.6",
   "type": "module",
   "description": "BANNU MUSIC — premium cross-platform music streaming app (Tauri 2 + Rust)",
   "scripts": {

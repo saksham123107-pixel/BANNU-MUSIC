@@ -5,10 +5,12 @@
 //! *asynchronous but not generic*: `async fn` in traits is stable since Rust
 //! 1.75, which keeps the implementations readable.
 
+pub mod archive;
 pub mod audius;
 pub mod deezer;
 pub mod itunes;
 pub mod local;
+pub mod lyrics;
 
 use crate::models::{Album, Artist, Playlist, Track};
 use std::future::Future;
@@ -96,6 +98,18 @@ pub trait MusicProvider: Send + Sync {
     /// Cheap liveness probe used by Settings ("Connected" badge).
     fn health(&self) -> BoxFut<'_, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// Whether this provider joins the aggregator's *generic* text search.
+    ///
+    /// Most providers are cheap — one HTTP call — and belong in every search.
+    /// Internet Archive is not: an item is an album, so producing track results
+    /// costs one metadata request per item, and Home fires about eleven
+    /// searches. Providers that return `false` are queried deliberately instead:
+    /// by their own Home/Explore shelf and by the `search` command's explicit,
+    /// time-boxed merge.
+    fn in_search_fanout(&self) -> bool {
+        true
     }
 }
 
