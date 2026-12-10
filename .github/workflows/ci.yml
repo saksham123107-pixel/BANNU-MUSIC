@@ -69,10 +69,20 @@ jobs:
         working-directory: src-tauri
         run: |
           if [ -f test.log ]; then
-            grep -E "^(failures:|    [a-z_:]+$|---- .* stdout ----|thread .* panicked|error\[E[0-9]+\]|error: )" test.log \
-              | head -40 | while IFS= read -r line; do
-                echo "::error title=rust-test::${line}"
+            # Emit the interesting lines of the log as annotations. `cargo` puts
+            # compile errors at column 0 and test failures under a "failures:"
+            # banner, so both shapes are captured; the fallback is the log tail,
+            # which always exists.
+            grep -aE "^(error|warning: unused|failures:|test .* FAILED|---- |thread )" test.log \
+              | head -60 | while IFS= read -r line; do
+                echo "::error title=rust::${line//\r/}"
               done
+            echo "--- tail ---"
+            tail -c 4000 test.log | tail -40 | while IFS= read -r line; do
+              echo "::error title=rust-tail::${line//\r/}"
+            done
+          else
+            echo "::error title=rust::test.log missing"
           fi
 
       - run: cargo clippy --all-targets -- -D warnings
