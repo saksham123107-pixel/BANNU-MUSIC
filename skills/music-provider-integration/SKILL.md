@@ -39,6 +39,34 @@ ranking of results.
 - **Duration must disambiguate lyrics.** LRCLIB holds several cuts of the same
   song (262 s and 362 s are both real). Picking without comparing duration drifts
   the highlight off the beat; `pick_best` scores on duration first.
+- **`BoxFut<'_, _>` binds the future to `&self` only — clone your arguments.**
+  This defect shipped three times in one sitting and broke the whole crate:
+
+  ```rust
+  // WRONG: `track` is not covered by the '_ in BoxFut<'_, _>
+  fn resolve_stream(&self, track: &Track) -> BoxFut<'_, Result<StreamTarget>> {
+      Box::pin(async move { track.stream_url.clone() })   // E0521-ish lifetime error
+  }
+  // RIGHT: own what you need before creating the future
+  fn resolve_stream(&self, track: &Track) -> BoxFut<'_, Result<StreamTarget>> {
+      let direct = track.stream_url.clone();
+      Box::pin(async move { direct })
+  }
+  ```
+
+  It applies to every argument, not just `self`-adjacent ones: `artist_tracks(&self,
+  id: &str)` and `album_tracks(&self, id: &str)` have the same shape. After
+  `let id = id.to_string();`, `unwrap_or(id)` must become `unwrap_or(&id)` or you
+  swap a lifetime error for a move error. The methods that take `<'a>` (the
+  `search_*` family) are exempt — the trait explicitly ties those to the argument.
+- **A live stream is not a track with an unknown duration.** `duration_ms == 0`
+  on a radio station means "no timeline exists", so the player must not draw an
+  empty progress bar; it shows LIVE and disables seeking. If you add a stream
+  provider, extend `isLiveStream()` in `lib/format.ts` rather than overloading
+  `AudioKind`.
+- **Card fallback initials come from `artist` — which for radio is the country.**
+  Four different Indian stations all rendered a lone "I". Anything where the
+  "artist" is not a person needs a title-based fallback (see `artInitials`).
 
 ## Quality checklist
 - [ ] Capability matches what the provider's licence actually allows.
@@ -47,6 +75,8 @@ ranking of results.
 - [ ] Mapping tests cover missing fields (no `unwrap` on optional JSON).
 - [ ] De-duplication merges a preview into a full track, not the reverse.
 - [ ] User-upload sources restrict to openly licensed, moderated collections.
+- [ ] No `BoxFut<'_, _>` method borrows a non-`self` argument inside its body.
+- [ ] Live streams are flagged so the player never offers a seek bar.
 - [ ] Per-tick UI work is a class toggle, never a layout read.
 
 ## Common mistakes to avoid

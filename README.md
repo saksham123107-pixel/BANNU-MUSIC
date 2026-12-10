@@ -17,19 +17,32 @@ Honesty is the design constraint, so the source of every track is visible in the
 | **Deezer** | 90M+ tracks (largest open catalogue) | **30-second previews** | Used for search, artwork, charts. Full tracks require a Deezer licence. |
 | **iTunes Search** | Apple's catalogue, strong Indian-regional coverage | **30-second previews** | Metadata + artwork up to 600×600. |
 | **Internet Archive** | 157,000 openly licensed releases across the netlabel, live-music, music and 78 rpm collections | **Full songs** | Public-domain and Creative-Commons audio only. Every query requires a declared licence *and* a moderated music collection, so unauthorised uploads of commercial albums cannot appear. |
+| **Openverse** | Openly licensed audio indexed by Automattic (Jamendo, Wikimedia, Freesound) | **Full songs** | No key. Complete songs, not previews; every row carries its licence and attribution. |
+| **Radio Browser** | ~50,000 community-indexed public radio streams, incl. 45,000+ Indian stations | **Live stream** | Continuous, unseekable, no duration — the player says so instead of drawing an empty bar. Dead stations are filtered out. |
 | **Local files** | Your disk (MP3, FLAC, M4A, WAV, OGG, Opus, AIFF…) | **Full songs**, offline | Tags and embedded cover art are read from the files. |
 
 Lyrics come from **LRCLIB**, a free community database with time-synced lines. No key,
 no scraping: the player highlights the line that matches the playhead, and a miss is
 reported as a miss.
 
-A track row is labelled **Full**, **30s**, or **Local**. Tracks no provider can stream
-are shown but never given a working play button — the reason is available on hover.
+A track row is labelled **Full**, **30s**, **Local**, or **LIVE**. Tracks no provider
+can stream are shown but never given a working play button — the reason is available on
+hover.
+
+### Why a song used to stop at 0:30
+
+Deezer and iTunes are the two richest catalogues and the two that only license a
+preview, so a search for a popular song returned a real match with 30 seconds of audio.
+That is not fixed by pretending otherwise; it is fixed by having somewhere else to go.
+Search now merges the full-length sources in (time-boxed, in parallel) and **upgrades a
+preview row in place** when a complete copy of the same song exists — the row keeps its
+position in the list, but pressing play gives the whole track. Where no licensed
+full-length source exists, the row still says **30s**, because that is the truth.
 
 Nothing here bypasses DRM or a subscription. Full-length streaming comes from Audius
-(artists publishing their own audio), the Internet Archive (openly licensed material)
-and your own files; the preview providers are used strictly as catalogues and preview
-sources.
+(artists publishing their own audio), the Internet Archive and Openverse (openly
+licensed material) and your own files; the preview providers are used strictly as
+catalogues and preview sources.
 
 ## What works
 
@@ -215,7 +228,8 @@ you distribute publicly.
 ```
 src/                 TypeScript UI — 19+ screens, player engine, IPC bridge
 src-tauri/src/       Rust core
-  providers/         Audius, Deezer, iTunes, Internet Archive, LRCLIB (lyrics),
+  providers/         Audius, Deezer, iTunes, Internet Archive, Openverse,
+                     Radio Browser, LRCLIB (lyrics),
                      local-file adapters
   aggregator.rs      concurrent search, de-duplication, ranking, caching
   db.rs              SQLite: library, likes, playlists, history, settings
