@@ -73,13 +73,15 @@ jobs:
             # compile errors at column 0 and test failures under a "failures:"
             # banner, so both shapes are captured; the fallback is the log tail,
             # which always exists.
-            grep -aE "^(error|warning: unused|failures:|test .* FAILED|---- |thread )" test.log \
-              | head -60 | while IFS= read -r line; do
-                echo "::error title=rust::${line//\r/}"
+            # NB: strip carriage returns with `tr`, not `${var//\r/}` — that
+            # pattern is a plain "r" to bash and deletes every letter r.
+            grep -aE "^(error|failures:|test .* FAILED|---- |thread )" test.log \
+              | head -60 | tr -d '\r' | while IFS= read -r line; do
+                echo "::error title=rust::${line}"
               done
             echo "--- tail ---"
-            tail -c 4000 test.log | tail -40 | while IFS= read -r line; do
-              echo "::error title=rust-tail::${line//\r/}"
+            tail -c 4000 test.log | tr -d '\r' | tail -40 | while IFS= read -r line; do
+              echo "::error title=rust-tail::${line}"
             done
           else
             echo "::error title=rust::test.log missing"

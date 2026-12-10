@@ -580,21 +580,26 @@ impl MusicProvider for InternetArchive {
     }
 
     fn resolve_stream(&self, track: &Track) -> super::BoxFut<'_, Result<StreamTarget>> {
+        // Everything needed is cloned *before* the future is created: the trait
+        // ties the future to `&self` only, so borrowing `track` inside it is a
+        // lifetime error (`'1` data returned where `'2` was expected).
+        let direct = track.stream_url.clone();
+        let provider_id = track.provider_id.clone();
         Box::pin(async move {
             // Direct URL already known (album and search paths both set it).
-            if let Some(url) = &track.stream_url {
+            if let Some(url) = direct {
                 return Ok(StreamTarget {
-                    url: url.clone(),
+                    url,
                     kind: AudioKind::Full,
                     headers: Vec::new(),
                 });
             }
-            let (identifier, wanted) = match track.provider_id.split_once('/') {
-                Some((id, file)) => (id, Some(file)),
-                None => (track.provider_id.as_str(), None),
+            let (identifier, wanted) = match provider_id.split_once('/') {
+                Some((id, file)) => (id.to_string(), Some(file.to_string())),
+                None => (provider_id, None),
             };
-            let files = Self::item_files(identifier).await?;
-            let (name, _, _, _) = best_audio_file(&files, wanted).ok_or_else(|| {
+            let files = Self::item_files(&identifier).await?;
+            let (name, _, _, _) = best_audio_file(&files, wanted.as_deref()).ok_or_else(|| {
                 ProviderError::Unsupported("this item has no openly playable audio file".into())
             })?;
             Ok(StreamTarget {

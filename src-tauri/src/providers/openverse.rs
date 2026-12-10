@@ -249,10 +249,11 @@ impl MusicProvider for Openverse {
     }
 
     fn resolve_stream(&self, track: &Track) -> super::BoxFut<'_, Result<StreamTarget>> {
+        // Cloned before the future exists: the trait ties it to `&self`, not to
+        // `track`, so borrowing the argument inside is a lifetime error.
+        let direct = track.stream_url.clone();
         Box::pin(async move {
-            let url = track
-                .stream_url
-                .clone()
+            let url = direct
                 .ok_or_else(|| ProviderError::Unsupported("no stream url on this record".into()))?;
             Ok(StreamTarget {
                 url,
