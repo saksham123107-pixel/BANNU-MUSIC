@@ -51,15 +51,21 @@ export function providerLabel(provider: string): string {
  * title+artist string (a single first letter collided constantly and produced
  * rows of identical blue tiles), and kept dark enough for white text on top.
  */
+/* Warm, earthy gradients — copper, bronze, deep teal, terracotta. Deliberately
+   not the default "purple tech" set: every tile should look like it belongs in a
+   room with wood and warm light. Seeded from title+artist so a fallback is stable
+   per track but varied across a row. */
 const PALETTES: ReadonlyArray<readonly [string, string]> = [
-  ["#4c1d95", "#831843"],
-  ["#1e3a8a", "#4c1d95"],
-  ["#7c2d12", "#831843"],
-  ["#134e4a", "#1e3a8a"],
-  ["#3b0764", "#9d174d"],
-  ["#164e63", "#5b21b6"],
-  ["#422006", "#7c2d12"],
-  ["#1e1b4b", "#0f766e"],
+  ["#8a5228", "#3c2a1c"], // copper → dark bronze
+  ["#955c2d", "#4c3121"],
+  ["#25484f", "#16292c"], // deep teal → charcoal
+  ["#a5652f", "#5b3322"],
+  ["#3d5a52", "#1f2b28"], // moss → charcoal
+  ["#7d4a28", "#2e2620"],
+  ["#2f5a61", "#1a2f33"], // teal → night
+  ["#b07a4a", "#5e4130"], // sand → walnut
+  ["#6b4a35", "#241d18"],
+  ["#4c4530", "#1e1c16"], // olive → charcoal
 ];
 
 export function artworkFallback(track: Pick<Track, "title" | "artist">): string {

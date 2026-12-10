@@ -163,7 +163,7 @@ const handlers: Record<string, (args: any) => unknown> = {
   lyrics: () => ({
     text: null,
     source: "none",
-    note: "Lyrics for streamed tracks need a licensed lyrics provider, which is not connected yet.",
+    note: "No licensed lyrics provider connected",
   }),
   resolve_track: () => ({ url: "https://example.invalid/a.mp3", kind: "full", title: "", artist: "" }),
   media_update: () => null,

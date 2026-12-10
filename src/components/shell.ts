@@ -1,7 +1,7 @@
 /** Application shell: navigation, the persistent player, full-screen player,
  * queue drawer, mobile mini-player and toasts. */
 import { player, type PlayerSnapshot } from "../core/player";
-import { h, clamp } from "../lib/dom";
+import { escapeHtml, h, clamp } from "../lib/dom";
 import { artworkFallback, formatTime } from "../lib/format";
 import { icon } from "../lib/icons";
 import { api } from "../lib/ipc";
@@ -381,25 +381,59 @@ export class Shell {
         <div class="fp-top">
           <button class="icon-btn" data-fp-close aria-label="Close full player">${icon("chevronDown", 22)}</button>
           <div class="label">Now playing</div>
-          <button class="icon-btn" data-fp-queue aria-label="Queue">${icon("queue", 20)}</button>
+          <button class="icon-btn" data-fp-lyrics-toggle aria-label="Toggle lyrics">${icon("lyrics", 20)}</button>
         </div>
-        <div class="fp-body">
-          <div class="fp-art"></div>
-          <div class="fp-info">
-            <div class="kind"></div>
-            <h1></h1>
-            <div class="artist"></div>
-            <div class="album"></div>
-            <div class="fp-controls"></div>
-            <div class="fp-extra"></div>
-          </div>
+
+        <div class="fp-workspace">
+          <!-- Pane 1: artwork + transport + metadata -->
+          <section class="fp-pane fp-now">
+            <div class="fp-art"></div>
+            <div class="fp-info">
+              <div class="kind"></div>
+              <h1></h1>
+              <div class="artist"></div>
+              <div class="album"></div>
+              <div class="fp-controls"></div>
+              <div class="fp-extra"></div>
+            </div>
+          </section>
+
+          <!-- Pane 2: lyrics as a live sidecar (the signature of the reference) -->
+          <section class="fp-pane fp-lyrics" aria-label="Lyrics">
+            <header class="pane-head">
+              <h2>Lyrics</h2>
+              <span class="pane-note" data-lyrics-note></span>
+            </header>
+            <div class="lyrics-body" data-lyrics-body>
+              <div class="lyrics-hint">Play a track to load its lyrics.</div>
+            </div>
+          </section>
+
+          <!-- Pane 3: queue -->
+          <aside class="fp-pane fp-queue" aria-label="Up next">
+            <header class="pane-head">
+              <h2>Up next</h2>
+              <button class="icon-btn" data-fp-queue-clear aria-label="Clear queue">${icon("trash", 15)}</button>
+            </header>
+            <div class="fp-queue-body" data-fp-queue-body></div>
+          </aside>
         </div>
       </div>`;
 
     this.fullplayer.querySelector("[data-fp-close]")!.addEventListener("click", () => this.closeFullPlayer());
-    this.fullplayer.querySelector("[data-fp-queue]")!.addEventListener("click", () => {
-      this.queuePanel.classList.add("open");
+    // Lyrics sidecar toggle: on wide screens it collapses the pane and lets the
+    // artwork pane breathe; on narrow screens it switches between panes.
+    const lyricsToggle = this.fullplayer.querySelector("[data-fp-lyrics-toggle]")!;
+    lyricsToggle.addEventListener("click", () => {
+      this.fullplayer.classList.toggle("lyrics-hidden");
     });
+    this.fullplayer.querySelector("[data-fp-queue-clear]")!.addEventListener("click", () => {
+      player.clearQueue();
+      toast("Queue cleared");
+    });
+    this.fullLyricsBody = this.fullplayer.querySelector<HTMLElement>("[data-lyrics-body]")!;
+    this.fullLyricsNote = this.fullplayer.querySelector<HTMLElement>("[data-lyrics-note]")!;
+    this.fullQueueBody = this.fullplayer.querySelector<HTMLElement>("[data-fp-queue-body]")!;
 
     const controls = this.fullplayer.querySelector<HTMLElement>(".fp-controls")!;
     const btns = h("div", { class: "transport-btns", style: "gap:18px" });
@@ -588,20 +622,17 @@ export class Shell {
     }
 
     // ── transport state (cheap, only when it changes) ───────────────────
-    if (snap.loading !== this.lastLoading) {
-      this.lastLoading = snap.loading;
-      p.play.innerHTML = snap.loading ? `<div class="spinner"></div>` : icon(snap.playing ? "pause" : "play", 17);
-      this.fullEls.play.innerHTML = snap.loading ? `<div class="spinner"></div>` : icon(snap.playing ? "pause" : "play", 26);
-    }
-    if (snap.playing !== this.lastPlaying || snap.loading === false) {
-      if (snap.playing !== this.lastPlaying) {
-        this.lastPlaying = snap.playing;
-        if (!snap.loading) {
-          p.play.innerHTML = icon(snap.playing ? "pause" : "play", 17);
-          this.fullEls.play.innerHTML = icon(snap.playing ? "pause" : "play", 26);
-          this.syncMiniToggle(snap);
-        }
-      }
+    // One place decides what the transport button shows: spinner while a stream
+    // is being resolved, otherwise play/pause. Keyed on both inputs so a load
+    // that ends with no play-state change still restores the icon.
+    const transportKey = `${snap.loading ? "L" : "-"}${snap.playing ? "P" : "-"}`;
+    if (transportKey !== this.lastTransportKey) {
+      this.lastTransportKey = transportKey;
+      const spinner = `<div class="spinner"></div>`;
+      const glyph = snap.playing ? "pause" : "play";
+      p.play.innerHTML = snap.loading ? spinner : icon(glyph, 17);
+      this.fullEls.play.innerHTML = snap.loading ? spinner : icon(glyph, 26);
+      this.syncMiniToggle(snap);
     }
     p.play.disabled = !hasTrack;
     p.prev.disabled = !hasTrack;
@@ -672,8 +703,7 @@ export class Shell {
     if (!snap.error) this.lastError = null;
   }
 
-  private lastPlaying = false;
-  private lastLoading = false;
+  private lastTransportKey = "";
   private lastShuffle = false;
   private lastRepeat: string = "off";
   private lastVolume = 1;
@@ -720,6 +750,15 @@ export class Shell {
 
   private lastError: string | null = null;
 
+  // ── full-player panes ────────────────────────────────────────────────
+  private fullLyricsBody!: HTMLElement;
+  private fullLyricsNote!: HTMLElement;
+  private fullQueueBody!: HTMLElement;
+  private lyricsFor: string | null = null;
+  /** Kept for the lyric pane's loading/empty/error styling hooks. */
+  private lyricsState: "idle" | "loading" | "ok" | "none" | "error" = "idle";
+  private fullQueueSig = "";
+
   private syncFullPlayer(snap: PlayerSnapshot): void {
     const e = this.fullEls;
     const track: Track | null = snap.track;
@@ -748,6 +787,84 @@ export class Shell {
     if (t) t.style.left = `${frac * 100}%`;
     e.cur.textContent = formatTime(snap.currentMs);
     e.total.textContent = formatTime(dur);
+
+    // Panes are populated once per track (guarded by id), never per tick.
+    this.loadLyricsFor(track);
+    this.renderFullQueue(snap);
+  }
+
+  /** Loads lyrics into the sidecar pane once per track. */
+  private loadLyricsFor(track: Track): void {
+    if (this.lyricsFor === track.id && this.lyricsState === "ok") return;
+    this.lyricsFor = track.id;
+    this.lyricsState = "loading";
+    this.fullLyricsNote.textContent = "";
+    this.lyricsState = "loading";
+    this.fullLyricsBody.dataset.state = "loading";
+    this.fullLyricsBody.replaceChildren(
+      h("div", { class: "lyrics-skeleton" }),
+    );
+
+    api
+      .lyrics(track)
+      .then((res) => {
+        if (this.lyricsFor !== track.id) return; // track changed meanwhile
+        const text = (res.text ?? "").trim();
+        if (!text) {
+          this.lyricsState = "none";
+        this.fullLyricsBody.dataset.state = "none";
+          this.fullLyricsNote.textContent = res.note ?? "";
+          const empty = h("div", { class: "lyrics-hint" });
+          empty.innerHTML = `${icon("lyrics", 22)}<p>No lyrics available for this track.</p>
+            <p class="sub">Lyrics come from the provider's catalogue. Instrumental tracks,
+            and many licensed releases, have none.</p>`;
+          this.fullLyricsBody.replaceChildren(empty);
+          return;
+        }
+        this.lyricsState = "ok";
+        this.fullLyricsBody.dataset.state = "ok";
+        this.fullLyricsNote.textContent = res.source || "";
+        const pre = h("div", { class: "lyrics-text", text });
+        this.fullLyricsBody.replaceChildren(pre);
+      })
+      .catch(() => {
+        if (this.lyricsFor !== track.id) return;
+        this.lyricsState = "error";
+        this.fullLyricsBody.dataset.state = "error";
+        const el = h("div", { class: "lyrics-hint" });
+        el.innerHTML = `${icon("wifiOff", 22)}<p>Could not load lyrics.</p>
+          <p class="sub">The lyrics service did not answer.</p>`;
+        this.fullLyricsBody.replaceChildren(el);
+      });
+  }
+
+  /** Renders the "Up next" pane; rebuilds only when the queue actually changes. */
+  private renderFullQueue(snap: PlayerSnapshot): void {
+    const upcoming = snap.queue.slice(snap.index + 1);
+    const sig = upcoming.map((t) => t.id).join("|");
+    if (sig === this.fullQueueSig) return;
+    this.fullQueueSig = sig;
+
+    this.fullQueueBody.replaceChildren();
+    if (upcoming.length === 0) {
+      const el = h("div", { class: "queue-empty" });
+      el.innerHTML = `${icon("queue", 20)}<p>Nothing queued after this.</p>`;
+      this.fullQueueBody.append(el);
+      return;
+    }
+    upcoming.slice(0, 40).forEach((track, i) => {
+      const row = h("button", { class: "fp-q-row" });
+      row.append(artBox(track, "fp-q-art"));
+      const text = h("div", { class: "fp-q-text" });
+      text.innerHTML = `<div class="t">${escapeHtml(track.title)}</div>
+        <div class="a">${escapeHtml(track.artist || "Unknown")}</div>`;
+      row.append(text);
+      if (track.audio === "preview") {
+        row.append(h("span", { class: "tag preview", text: "30s" }));
+      }
+      row.addEventListener("click", () => void player.setQueue(snap.queue, snap.index + 1 + i));
+      this.fullQueueBody.append(row);
+    });
   }
 }
 

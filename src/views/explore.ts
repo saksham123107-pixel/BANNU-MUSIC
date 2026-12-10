@@ -94,17 +94,18 @@ export function exploreView(ctx: RouteContext): HTMLElement {
 
 function gradientFor(seed: string): string {
   const palettes = [
-    "#4c1d95, #be185d",
-    "#0c4a6e, #6d28d9",
-    "#78350f, #b91c1c",
-    "#064e3b, #0e7490",
-    "#581c87, #1e3a8a",
-    "#831843, #4c1d95",
-    "#164e63, #047857",
-    "#7c2d12, #a21caf",
-    "#1e1b4b, #0f766e",
-    "#3b0764, #b45309",
+    "#8a5228, #3c2a1c",
+    "#25484f, #16292c",
+    "#7d4a28, #2e2620",
+    "#3d5a52, #1f2b28",
+    "#955c2d, #4c3121",
+    "#2f5a61, #1a2f33",
+    "#6b4a35, #241d18",
+    "#4c4530, #1e1c16",
+    "#a5652f, #5b3322",
+    "#3f4340, #1b211f",
   ];
+
   let hash = 0;
   for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   return palettes[hash % palettes.length];

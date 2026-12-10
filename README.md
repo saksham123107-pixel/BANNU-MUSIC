@@ -59,7 +59,13 @@ catalogues and preview sources.
 | ![Liked songs](docs/screens/liked-songs.png) | ![Library](docs/screens/library.png) |
 | ![Full player](docs/screens/full-player.png) | ![Queue](docs/screens/queue-panel.png) |
 | ![Album](docs/screens/album-detail.png) | ![Artist](docs/screens/artist-detail.png) |
+| ![Charts](docs/screens/charts.png) | ![Profile](docs/screens/profile.png) |
 | ![Settings](docs/screens/settings.png) | ![Explore](docs/screens/explore.png) |
+
+The expanded player is a three-pane workspace — now playing, a live lyrics
+sidecar, and the queue — rather than a single hero view:
+
+![Player workspace](docs/screens/full-player.png)
 
 <table><tr>
 <td><img src="docs/screens/mobile-home.png" width="300" alt="Home on a phone"></td>
@@ -93,6 +99,13 @@ Without this, a slow provider leaves a spinner running forever — which is
 indistinguishable from a crash. That was the "stuck on Loading" bug.
 
 ### UI notes
+
+**Visual identity.** Warm charcoal rather than blue-black (`#141917` ground,
+`#191F1E` raised), a single copper accent (`#955C2D` → `#C2743A`) with deep teal
+(`#2F5A61`) as the secondary, and stone neutrals (`#AEA191`) that all carry a
+little ochre. Artwork fallbacks are seeded from ten earthy gradients, so a grid of
+missing covers looks like a considered set rather than repeated blue tiles. There
+is no purple anywhere: the app should not look like every other dark-mode app.
 
 The interface is hand-written DOM over a small design system
 (`src/styles/app.css`, ~1.2k lines of custom properties and components); there
