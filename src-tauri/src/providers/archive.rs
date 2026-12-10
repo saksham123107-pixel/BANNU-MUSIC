@@ -506,10 +506,13 @@ impl MusicProvider for InternetArchive {
         artist_id: &str,
         limit: usize,
     ) -> super::BoxFut<'_, Result<Vec<Track>>> {
+        // Cloned before the future exists: BoxFut is tied to `&self`, not to the
+        // argument, so borrowing `artist_id` inside would outlive its lifetime.
+        let artist_id = artist_id.to_string();
         Box::pin(async move {
             let name = artist_id
                 .strip_prefix("archive:")
-                .unwrap_or(artist_id)
+                .unwrap_or(&artist_id)
                 .replace('-', " ");
             // Quoted so a two-word name is not split into an OR query.
             let docs = self
@@ -546,8 +549,9 @@ impl MusicProvider for InternetArchive {
     }
 
     fn album_tracks(&self, album_id: &str) -> super::BoxFut<'_, Result<(Album, Vec<Track>)>> {
+        let album_id = album_id.to_string();
         Box::pin(async move {
-            let identifier = album_id.strip_prefix("archive:").unwrap_or(album_id);
+            let identifier = album_id.strip_prefix("archive:").unwrap_or(&album_id);
             let files = Self::item_files(identifier).await?;
             let meta = files.get("metadata").cloned().unwrap_or(Value::Null);
             let title = meta

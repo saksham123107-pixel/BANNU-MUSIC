@@ -194,10 +194,13 @@ impl MusicProvider for Openverse {
     }
 
     fn artist_tracks(&self, artist_id: &str, limit: usize) -> super::BoxFut<'_, Result<Vec<Track>>> {
+        // Cloned before the future exists: BoxFut is tied to `&self`, not to the
+        // argument, so borrowing `artist_id` inside would outlive its lifetime.
+        let artist_id = artist_id.to_string();
         Box::pin(async move {
             let name = artist_id
                 .strip_prefix("openverse:")
-                .unwrap_or(artist_id)
+                .unwrap_or(&artist_id)
                 .replace('-', " ");
             let docs = self.search_json(&name, limit.min(20)).await?;
             let wanted = crate::models::normalise(&name);
@@ -215,10 +218,11 @@ impl MusicProvider for Openverse {
     }
 
     fn album_tracks(&self, album_id: &str) -> super::BoxFut<'_, Result<(Album, Vec<Track>)>> {
+        let album_id = album_id.to_string();
         Box::pin(async move {
             let name = album_id
                 .strip_prefix("openverse:")
-                .unwrap_or(album_id)
+                .unwrap_or(&album_id)
                 .replace('-', " ");
             let docs = self.search_json(&name, 20).await?;
             let wanted = crate::models::normalise(&name);
@@ -236,7 +240,7 @@ impl MusicProvider for Openverse {
                 return Err(ProviderError::Api("album not found".into()));
             }
             let album = Album {
-                id: album_id.to_string(),
+                id: album_id.clone(),
                 provider: "openverse".into(),
                 title: tracks[0].album.clone(),
                 artist: tracks[0].artist.clone(),
