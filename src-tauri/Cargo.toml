@@ -1,6 +1,6 @@
 [package]
 name = "bannu-music"
-version = "1.0.4"
+version = "1.0.5"
 description = "BANNU MUSIC — premium cross-platform music streaming app"
 authors = ["BANNU MUSIC"]
 edition = "2021"
