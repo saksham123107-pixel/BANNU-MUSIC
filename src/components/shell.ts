@@ -70,6 +70,7 @@ export class Shell {
   private unsubscribe: (() => void) | null = null;
   private seekDragging = false;
   private lastLive = false;
+  private lastPlayingState = false;
 
   constructor(private navigate: (route: string, param?: string) => void) {
     // ── sidebar ────────────────────────────────────────────────────────
@@ -330,6 +331,9 @@ export class Shell {
     };
     scrub.addEventListener("pointerdown", (ev) => {
       this.seekDragging = true;
+      // `.dragging` enlarges the thumb, which is the only feedback that says
+      // "the drag was picked up" — without it a tap-and-hold looks ignored.
+      scrub.classList.add("dragging");
       scrub.setPointerCapture(ev.pointerId);
       const snap = player.snapshot();
       const p = pct(ev);
@@ -337,6 +341,7 @@ export class Shell {
       const move = (e: PointerEvent) => this.paintScrub(pct(e), snap.durationMs);
       const up = (e: PointerEvent) => {
         this.seekDragging = false;
+        scrub.classList.remove("dragging");
         player.seek(pct(e) * snap.durationMs);
         scrub.removeEventListener("pointermove", move);
         scrub.removeEventListener("pointerup", up);
@@ -631,10 +636,24 @@ export class Shell {
         );
       }
       if (track) p.cover.classList.remove("idle");
+      // A 200 ms fade on the metadata only, so the title change reads as a
+      // deliberate swap rather than a text flicker. Class re-added each time so
+      // the animation replays; it is the one animated element in the bar.
+      if (track && this.lastTrackSignature !== "none") {
+        p.meta.classList.remove("meta-changed");
+        void p.meta.offsetWidth;
+        p.meta.classList.add("meta-changed");
+      }
       // Only rebuild the whole full-player on a track change — it is dominated
       // by `artBox` + `artworkFallback` and has no business running per tick.
       this.syncFullPlayer(snap);
       this.syncMiniPlayer(snap);
+    }
+
+    // `is-playing` drives the cover float and the paused-photograph look.
+    if (snap.playing !== this.lastPlayingState) {
+      this.lastPlayingState = snap.playing;
+      this.playerbar.classList.toggle("is-playing", snap.playing);
     }
 
     // ── transport state (cheap, only when it changes) ───────────────────

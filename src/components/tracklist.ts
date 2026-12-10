@@ -68,10 +68,25 @@ export class TrackList {
 
   private onPlayer(snap: PlayerSnapshot): void {
     const id = snap.track?.id ?? null;
-    if (id === this.activeId) return;
+    if (id === this.activeId) {
+      // The same row can go from playing to paused; the bars must stop without
+      // a full re-render.
+      const row = id ? this.el.querySelector<HTMLElement>(`.track-row[data-id="${CSS.escape(id)}"]`) : null;
+      row?.classList.toggle("playing", snap.playing);
+      return;
+    }
     this.activeId = id;
+    // The same track can legitimately appear twice on one page (e.g. Liked
+    // songs and On this device). Every copy is marked `active` so the user can
+    // see what is playing, but only the *first* gets the moving equaliser —
+    // two animating rows for one song reads as a glitch.
+    let animated = false;
     this.el.querySelectorAll<HTMLElement>(".track-row").forEach((row) => {
-      row.classList.toggle("active", row.dataset.id === id);
+      const on = row.dataset.id === id;
+      row.classList.toggle("active", on);
+      const first = on && !animated;
+      if (first) animated = true;
+      row.classList.toggle("playing", first && snap.playing);
     });
   }
 
@@ -115,6 +130,12 @@ export class TrackList {
       const text = h("div", { class: "track-text" });
       const titleRow = h("div", { class: "track-title" });
       titleRow.append(document.createTextNode(track.title));
+      // Three bars that read as "this is the one playing". Rendered once per
+      // row but only visible on `.active`; the animation is paused unless the
+      // row is also `.playing`, so a paused track shows a still ghost.
+      const eq = h("span", { class: "eq", "aria-hidden": "true" });
+      eq.append(h("i"), h("i"), h("i"));
+      titleRow.append(eq);
       if (track.explicit) {
         const e = h("span", { class: "tag", style: "font-size:9px;padding:1px 5px;", text: "E", title: "Explicit" });
         titleRow.append(e);

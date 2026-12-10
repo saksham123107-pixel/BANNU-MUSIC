@@ -387,6 +387,13 @@ img { display: block; max-width: 100%; }
   border-color: var(--stroke-strong);
   transform: translateY(-2px);
 }
+/* Press feedback: the card dips under the finger instead of not responding at
+   all. Transform-only, so a press costs nothing beyond the composited layer it
+   is already on while hovered. */
+.card:active {
+  transform: translateY(0) scale(0.982);
+  transition-duration: 0.06s;
+}
 
 .card .art {
   position: relative;
@@ -1841,3 +1848,194 @@ img { display: block; max-width: 100%; }
   padding: 9px 14px;
 }
 .lyrics-synced-page .lyric-line.active { background: var(--accent-soft); }
+
+/* ════════════════════════════════════════════════════════════
+   MOTION LAYER (v4) — detail, not decoration
+   Every rule here animates `transform` / `opacity` only, so each one runs on
+   the compositor. Timings are tuned so the *whole* interaction is over inside
+   260 ms; nothing here may delay a navigation or keep the main thread busy.
+   ════════════════════════════════════════════════════════════ */
+
+/* ── shelves beyond the fifth ─────────────────────────────────────────────
+   The first five shelves stagger in; from the sixth on the reveal was simply
+   missing, so scrolling a long Home showed static blocks under animated ones.
+   Same transform-only reveal, capped delay so nothing waits on the chain. */
+.shelf:nth-child(n+6) {
+  animation: screen-in 0.3s var(--ease) both;
+  animation-delay: 0.2s;
+}
+
+/* ── artwork breathing on hover ───────────────────────────────────────────
+   The artwork scales inside its fixed frame (overflow:hidden), so the card's
+   layout box never changes and the rail never reflows. One layer, one hovered
+   card at a time. */
+.card .art > img,
+.card .art > .art-fallback {
+  transition: transform 0.32s var(--ease);
+}
+.card:hover .art > img,
+.card:hover .art > .art-fallback {
+  transform: scale(1.045);
+}
+
+/* Play button rises and un-blurs rather than just fading. */
+.card .play-fab {
+  transition: opacity 0.16s var(--ease), transform 0.2s var(--ease),
+              box-shadow 0.16s var(--ease);
+}
+.card:hover .play-fab {
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.75);
+}
+
+/* ── hero / detail artwork ────────────────────────────────────────────────
+   Album and artist heroes scale in once on mount. A single 240 ms transform on
+   one element — the cheapest way to make a page feel like it arrived. */
+@keyframes art-settle {
+  from { opacity: 0; transform: scale(0.965); }
+  to   { opacity: 1; transform: scale(1); }
+}
+.detail-art { animation: art-settle 0.28s var(--ease) both; }
+
+/* ── equaliser on the playing row ─────────────────────────────────────────
+   Replaces an abstract pulsing dot with three bars, which is the convention
+   every music app user already reads as "this is the one playing".
+   Three 3px-wide bars on one composited element; the animation is on the bars
+   only, so it costs three layers total, not one per row. */
+.track-row.active .track-title::after { content: none; }
+
+/* Hidden by default: only the row that is actually loaded shows bars. Without
+   this every row in the list grew three copper ticks next to its title. */
+.track-row .eq { display: none; }
+.track-row.active .eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 12px;
+  height: 11px;
+  margin-left: 4px;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.track-row .eq i {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: linear-gradient(180deg, var(--accent-a), var(--accent-b));
+  transform-origin: bottom;
+  animation: eq-bar 1.1s ease-in-out infinite;
+}
+.track-row .eq i:nth-child(2) { animation-delay: 0.18s; }
+.track-row .eq i:nth-child(3) { animation-delay: 0.36s; }
+.track-row:not(.playing) .eq i { animation-play-state: paused; }
+@keyframes eq-bar {
+  0%, 100% { transform: scaleY(0.35); }
+  50%      { transform: scaleY(1); }
+}
+
+/* ── mini player: title crossfade on track change ─────────────────────────
+   The whole bar used to swap text instantly, which read as a flicker. One
+   class toggled for 200 ms gives the change a beat without moving layout. */
+@keyframes meta-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to   { opacity: 1; transform: none; }
+}
+.playerbar .np.meta-changed .meta,
+.miniplayer .mini-meta.meta-changed {
+  animation: meta-in 0.22s var(--ease) both;
+}
+
+/* ── now-playing cover ────────────────────────────────────────────────────
+   The playerbar cover gets a slow, subtle lift while a track plays — the one
+   element the eye returns to. Transform only, and only while playing. */
+.playerbar.is-playing .cover .artbox {
+  animation: cover-float 6s ease-in-out infinite;
+}
+@keyframes cover-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-2px); }
+}
+
+/* ── skeleton exit ────────────────────────────────────────────────────────
+   Real content fades up as skeletons go, instead of the two swapping in one
+   frame. Applied by the loader, not by :has(), so it is opt-in. */
+@keyframes content-rise {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+.content-entered { animation: content-rise 0.22s var(--ease) both; }
+
+/* ── nav: active pill glides, badge counts pop ─────────────────────────────
+   The sidebar accent bar already grows; the icon itself nudges 1px so the eye
+   catches the change on click. */
+.nav-item.active > svg,
+.bnav-item.active svg {
+  animation: icon-nudge 0.26s var(--ease);
+}
+@keyframes icon-nudge {
+  40% { transform: scale(1.14); }
+}
+
+/* Count badges (queue size, likes) pop when they change. */
+@keyframes badge-pop {
+  40% { transform: scale(1.22); }
+}
+.badge.pop, .count-pop { animation: badge-pop 0.3s var(--ease); }
+
+/* ── empty states ─────────────────────────────────────────────────────────
+   The illustration settles in rather than appearing fully formed. */
+.empty-state svg,
+.empty-state .empty-icon {
+  animation: art-settle 0.3s var(--ease) both;
+}
+
+/* ── chips / tabs: selected state slides ──────────────────────────────────
+   Chips are small; a 1px lift plus accent ring is enough to read as "on". */
+.chip[aria-pressed="true"], .chip.active, .tab.active {
+  transform: translateY(-1px);
+}
+
+/* ── volume / scrub handles ───────────────────────────────────────────────
+   The handle grows while dragging (not just on hover), which is the feedback
+   that tells you the drag was picked up at all. */
+.scrub.dragging .scrub-thumb,
+.volume-track.dragging .volume-thumb {
+  scale: 1.25;
+}
+
+/* ── scroll reveal ────────────────────────────────────────────────────────
+   Rows below the fold animate the first time they enter the viewport. Driven
+   by CSS `animation-timeline: view()` where supported (fully composited, zero
+   JS, zero scroll listeners) and skipped everywhere else — a browser without
+   scroll-driven animation simply shows the content, which is the correct
+   fallback. Never applied to the header or to content already on screen. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .shelf:nth-child(n+6) .card,
+    .scroll-reveal .card {
+      animation: reveal-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+  }
+}
+@keyframes reveal-in {
+  from { opacity: 0.001; transform: translate3d(0, 14px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ── reduced motion: honour the OS setting for everything above ────────────
+   The global block earlier only shortened durations; looping decorative
+   animations must actually stop, not merely run fast. */
+@media (prefers-reduced-motion: reduce) {
+  .playerbar.is-playing .cover .artbox,
+  .track-row .eq i,
+  .skeleton,
+  .toast.bump {
+    animation: none !important;
+  }
+  .card:hover .art > img,
+  .card:hover .art > .art-fallback {
+    transform: none;
+  }
+  .card:hover { transform: none; }
+}
