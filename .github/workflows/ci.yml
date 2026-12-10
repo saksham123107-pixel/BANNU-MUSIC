@@ -87,6 +87,20 @@ jobs:
             echo "::error title=rust::test.log missing"
           fi
 
-      - run: cargo clippy --all-targets -- -D warnings
+      - name: cargo clippy
+        id: clippy
         working-directory: src-tauri
         continue-on-error: true
+        run: |
+          set -o pipefail
+          cargo clippy --all-targets -- -D warnings 2>&1 | tee clippy.log
+
+      # Non-blocking (a lint should not fail a build on its own), but surfaced
+      # as annotations so the warnings are visible without reading job logs.
+      - name: Surface clippy warnings
+        if: steps.clippy.outcome == 'failure'
+        working-directory: src-tauri
+        run: |
+          grep -aE "^error" clippy.log | tr -d '\r' | head -30 | while IFS= read -r line; do
+            echo "::warning title=clippy::${line}"
+          done
