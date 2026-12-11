@@ -646,7 +646,6 @@ pub async fn scan_folder(
         removed,
         folders: state.db.folders(),
         took_ms: started.elapsed().as_millis() as u64,
-        tracks_only: None,
     })
 }
 
