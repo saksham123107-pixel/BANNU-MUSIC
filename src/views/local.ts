@@ -20,7 +20,7 @@ export async function localView(_ctx: RouteContext): Promise<HTMLElement> {
     pageHead(
       "On this device",
       "Local music",
-      "Point BANNU at your folders — MP3, FLAC, M4A, WAV, OGG, Opus. Tags and cover art are read from the files themselves.",
+      "Point JustMusic at your folders — MP3, FLAC, M4A, WAV, OGG, Opus. Tags and cover art are read from the files themselves.",
     ),
   );
 

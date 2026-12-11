@@ -1,4 +1,4 @@
-# BANNU MUSIC
+# JustMusic
 
 A premium cross-platform music player for **Windows** and **Android**, built from one
 shared codebase: a **Rust** core, a **Tauri 2** shell, and a **TypeScript + HTML/CSS**
@@ -243,12 +243,12 @@ src-tauri/src/       Rust core
 
 Download the latest installers and APKs from the
 [releases page](https://github.com/saksham123107-pixel/BANNU-MUSIC/releases):
-`BANNU.MUSIC_<version>_x64_en-US.msi`, `BANNU.MUSIC_<version>_x64-setup.exe`,
-`BANNU-MUSIC-portable.zip` (no installer) and `BANNU-MUSIC-universal.apk`
+`JustMusic.MUSIC_<version>_x64_en-US.msi`, `JustMusic.MUSIC_<version>_x64-setup.exe`,
+`JustMusic-portable.zip` (no installer) and `JustMusic-universal.apk`
 (sideload on Android).
 
 ## Licensing notes
 
 Provider metadata and previews are used under the terms of the public Deezer and iTunes
-APIs; Audius streams are published by the artists themselves. BANNU MUSIC does not
+APIs; Audius streams are published by the artists themselves. JustMusic does not
 host, mirror or redistribute audio.

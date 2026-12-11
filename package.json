@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.7",
   "type": "module",
-  "description": "BANNU MUSIC — premium cross-platform music streaming app (Tauri 2 + Rust)",
+  "description": "JustMusic — premium cross-platform music streaming app (Tauri 2 + Rust)",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

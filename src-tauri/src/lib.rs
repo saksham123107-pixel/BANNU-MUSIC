@@ -1,4 +1,4 @@
-//! BANNU MUSIC — Rust core entry point.
+//! JustMusic — Rust core entry point.
 //!
 //! Responsibilities that live here rather than in the webview:
 //!   * selecting the data/cache directories and opening SQLite;
@@ -64,7 +64,7 @@ pub fn run() {
             app.manage(state);
             app.state::<AppState>().rebuild_providers();
 
-            tracing::info!("BANNU MUSIC core ready (cache: {})", cache_dir.display());
+            tracing::info!("JustMusic core ready (cache: {})", cache_dir.display());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -107,5 +107,5 @@ pub fn run() {
             commands::lyrics,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running BANNU MUSIC");
+        .expect("error while running JustMusic");
 }

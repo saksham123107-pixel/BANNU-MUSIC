@@ -10,6 +10,11 @@ use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{Manager, State};
 
+/// Wall-clock ceiling for Home's network fan-out. Local shelves are assembled
+/// before this and are never at risk. Six seconds is enough for a healthy
+/// fan-out and short enough that a dead provider does not feel like a hang.
+const HOME_NETWORK_BUDGET: std::time::Duration = std::time::Duration::from_millis(6_000);
+
 // ────────────────────────────── search / browse ──────────────────────────
 
 #[tauri::command]
@@ -25,6 +30,7 @@ pub async fn search(state: State<'_, AppState>, query: String, limit: Option<usi
             providers_ok: Vec::new(),
             providers_failed: Vec::new(),
             took_ms: 0,
+            tracks_only: None,
         });
     }
     // The aggregator holds no lock across await points.
@@ -256,17 +262,23 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
         let agg = agg.clone();
         let artist = artist.clone();
         async move {
-            let results = agg.search(&artist, 12).await;
-            (artist, results.tracks)
+            // Tracks only: an artist shelf needs no album/artist metadata, and
+            // the full search costs three requests per provider per shelf.
+            (artist.clone(), agg.search_tracks_only(&artist, 12).await)
         }
     });
     let genre_futs = genres.iter().map(|genre| {
         let agg = agg.clone();
         let genre = *genre;
-        async move { (genre, agg.by_genre(genre, 12).await) }
+        async move { (genre, agg.by_genre_tracks_only(genre, 12).await) }
     });
 
-    let (trending, (archive, openverse), radio, artist_rows, genre_rows) =
+    // Hard ceiling on the whole network half of Home. The local shelves (recent,
+    // liked, local files) are already assembled above and are unaffected: if the
+    // network is slow the page still paints with what it owns, and the missing
+    // rows simply do not appear. This is what keeps "slow network" from looking
+    // like "the app is broken".
+    let network = async move {
         futures_util::future::join5(
             trending_fut,
             free_fut,
@@ -274,7 +286,14 @@ pub async fn home(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
             futures_util::future::join_all(artist_futs),
             futures_util::future::join_all(genre_futs),
         )
-        .await;
+        .await
+    };
+    let joined = tokio::time::timeout(HOME_NETWORK_BUDGET, network).await;
+    let (trending, (archive, openverse), radio, artist_rows, genre_rows) = match joined {
+        Ok(v) => v,
+        // Budget exhausted: no network shelves this time.
+        Err(_) => (Vec::new(), (Vec::new(), Vec::new()), Vec::new(), Vec::new(), Vec::new()),
+    };
 
     if !trending.is_empty() {
         shelves.push(Shelf {
@@ -366,7 +385,10 @@ pub async fn explore(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
     let futures = QUERIES.iter().map(|(title, query, limit)| {
         let agg = agg.clone();
         let title = *title;
-        async move { (title, agg.search(query, *limit).await) }
+        // Tracks only: these rows render tracks, so asking every provider for
+        // albums and artists too tripled the request count for data the page
+        // throws away. See `Aggregator::search_tracks_only`.
+        async move { (title, agg.search_tracks_only(query, *limit).await) }
     });
     // Sources excluded from the generic fan-out get their own discovery rows:
     // openly licensed music and live radio are genuinely different browsing
@@ -417,8 +439,8 @@ pub async fn explore(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
             artists: Vec::new(),
         });
     }
-    for (title, results) in results {
-        if results.tracks.is_empty() {
+    for (title, tracks) in results {
+        if tracks.is_empty() {
             continue;
         }
         shelves.push(Shelf {
@@ -430,9 +452,9 @@ pub async fn explore(state: State<'_, AppState>) -> Result<Vec<Shelf>, String> {
                     "From the catalogues".to_string()
                 },
             ),
-            tracks: results.tracks,
-            albums: results.albums,
-            artists: results.artists,
+            tracks,
+            albums: Vec::new(),
+            artists: Vec::new(),
         });
     }
     Ok(shelves)
@@ -624,6 +646,7 @@ pub async fn scan_folder(
         removed,
         folders: state.db.folders(),
         took_ms: started.elapsed().as_millis() as u64,
+        tracks_only: None,
     })
 }
 

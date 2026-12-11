@@ -60,7 +60,7 @@ impl LrcLib {
         let resp = http_client()
             .get(SEARCH)
             .query(&[("q", format!("{} {}", title.trim(), artist.trim()).trim())])
-            .header("Lrclib-Client", "BANNU-MUSIC (desktop/Android)")
+            .header("Lrclib-Client", "JustMusic (desktop/Android)")
             .send()
             .await
             .map_err(|e| ProviderError::Network(e.to_string()))?;

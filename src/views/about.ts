@@ -7,14 +7,14 @@ import type { RouteContext } from "../router";
 export async function aboutView(ctx: RouteContext): Promise<HTMLElement> {
   const info = await api.appInfo().catch(() => null);
   const root = h("div", {});
-  root.append(pageHead("About", "BANNU MUSIC", "A premium cross-platform player built with Rust, Tauri 2 and TypeScript."));
+  root.append(pageHead("About", "JustMusic", "A premium cross-platform player built with Rust, Tauri 2 and TypeScript."));
 
   const card = h("section", { class: "panel", style: "max-width:820px" });
   card.innerHTML = `
     <div class="row" style="gap:16px;align-items:center;margin-bottom:18px">
       <div class="brand-mark" style="width:56px;height:56px;border-radius:16px">${icon("music", 28)}</div>
       <div>
-        <div style="font-size:20px;font-weight:800;letter-spacing:-.02em">BANNU MUSIC</div>
+        <div style="font-size:20px;font-weight:800;letter-spacing:-.02em">JustMusic</div>
         <div class="small muted">Version ${escapeHtml(info?.version ?? "1.0.0")} · ${escapeHtml(info?.platform ?? "unknown platform")}</div>
       </div>
     </div>

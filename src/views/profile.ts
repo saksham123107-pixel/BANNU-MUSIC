@@ -16,7 +16,7 @@ export function profileView(ctx: RouteContext): HTMLElement {
     pageHead(
       "You",
       "Profile",
-      "BANNU MUSIC has no account and no sign-in. Everything below is computed from your own local database, and nothing leaves this device.",
+      "JustMusic has no account and no sign-in. Everything below is computed from your own local database, and nothing leaves this device.",
     ),
   );
   const body = h("div", {});

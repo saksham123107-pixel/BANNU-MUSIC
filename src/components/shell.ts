@@ -77,7 +77,7 @@ export class Shell {
     this.sidebar = h("aside", { class: "sidebar", "aria-label": "Primary navigation" });
     const brand = h("div", { class: "brand" });
     brand.innerHTML = `<div class="brand-mark">${icon("music", 22)}</div>
-      <div class="brand-text"><strong>BANNU</strong><span>Music</span></div>`;
+      <div class="brand-text"><strong>Just</strong><span>Music</span></div>`;
     this.sidebar.append(brand);
 
     // The nav list scrolls on its own; Settings/About stay pinned at the bottom

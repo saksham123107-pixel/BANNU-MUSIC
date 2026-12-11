@@ -16,7 +16,7 @@ export function foldersView(ctx: RouteContext): HTMLElement {
     pageHead(
       "Local music",
       "Folders",
-      "Every folder BANNU MUSIC indexes for your own files. Scanning reads tags and embedded artwork; nothing is uploaded.",
+      "Every folder JustMusic indexes for your own files. Scanning reads tags and embedded artwork; nothing is uploaded.",
     ),
   );
   const body = h("div", {});

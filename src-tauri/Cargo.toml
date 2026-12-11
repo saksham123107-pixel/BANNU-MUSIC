@@ -1,8 +1,8 @@
 [package]
 name = "bannu-music"
 version = "1.0.7"
-description = "BANNU MUSIC — premium cross-platform music streaming app"
-authors = ["BANNU MUSIC"]
+description = "JustMusic — premium cross-platform music streaming app"
+authors = ["JustMusic"]
 edition = "2021"
 rust-version = "1.77"
 license = "MIT"

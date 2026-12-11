@@ -20,6 +20,10 @@ use tokio::sync::RwLock;
 
 /// Trimmed provider result, so a slow provider cannot dominate the ranking.
 const PER_PROVIDER_LIMIT: usize = 20;
+/// Ceiling for a single provider inside a *shelf* query. Shelves are a
+/// background nicety; 3 s is long enough for a healthy call and short enough
+/// that one dead source cannot make Home feel broken.
+const SHELF_PROVIDER_BUDGET_MS: u64 = 3_000;
 const CACHE_TTL: Duration = Duration::from_secs(90);
 const CACHE_MAX: usize = 200;
 
@@ -105,6 +109,9 @@ impl Aggregator {
                 // was the request that pushed Deezer into its rate limiter during
                 // the Home/Explore fan-out. Playlists are still merged in from the
                 // dedicated command, never guessed here.
+                // Three requests per provider per query. Home fires one of these
+                // per genre shelf, so this loop is multiplied by the shelf count
+                // — see `search_tracks_only` for the cheap path the shelves use.
                 let tracks = p.search_tracks(&q, PER_PROVIDER_LIMIT).await;
                 let artists = p.search_artists(&q, 8).await;
                 let albums = p.search_albums(&q, 8).await;
@@ -144,6 +151,7 @@ impl Aggregator {
             providers_ok: ok,
             providers_failed: failed,
             took_ms: started.elapsed().as_millis() as u64,
+            tracks_only: None,
         };
         result.artists.truncate(12);
         result.albums.truncate(12);
@@ -162,6 +170,87 @@ impl Aggregator {
         }
         cache.insert(key, (Instant::now(), result.clone()));
         result
+    }
+
+    /// Tracks only — the cheap path used by Home/Explore shelves.
+    ///
+    /// `search()` issues three requests per provider (tracks, artists, albums)
+    /// because the Search page shows all three. Shelves show only tracks, and
+    /// Home has seven of them: using `search()` there meant 7 x 4 x 3 = 84
+    /// catalogue requests before the page could paint, which is why Home felt
+    /// slow. This asks one question per provider instead.
+    pub async fn search_tracks_only(&self, query: &str, limit: usize) -> Vec<Track> {
+        let key = format!("tracks|{}|{}", query.trim().to_lowercase(), limit);
+        if let Some((at, cached)) = self.cache.read().await.get(&key) {
+            if at.elapsed() < CACHE_TTL {
+                if let Some(hit) = cached.tracks_only.clone() {
+                    return hit;
+                }
+            }
+        }
+
+        let active: Vec<_> = self
+            .providers
+            .iter()
+            .filter(|p| p.in_search_fanout())
+            .cloned()
+            .collect();
+        let mut handles = Vec::new();
+        for p in active {
+            let q = query.to_string();
+            handles.push(tokio::spawn(async move {
+                // Per-provider budget: one slow provider must not hold the whole
+                // shelf, and a timeout is an empty contribution, not an error.
+                match tokio::time::timeout(
+                    std::time::Duration::from_millis(SHELF_PROVIDER_BUDGET_MS),
+                    p.search_tracks(&q, PER_PROVIDER_LIMIT),
+                )
+                .await
+                {
+                    Ok(Ok(list)) => list,
+                    _ => Vec::new(),
+                }
+            }));
+        }
+        let mut all = Vec::new();
+        for h in handles {
+            if let Ok(list) = h.await {
+                all.extend(list);
+            }
+        }
+        let merged = merge_duplicates(all, limit);
+
+        let mut cache = self.cache.write().await;
+        // Same bounded-eviction policy as `search`: browsing genres repeatedly
+        // must not grow this without limit.
+        if cache.len() >= CACHE_MAX {
+            let now = Instant::now();
+            cache.retain(|_, (at, _)| now.duration_since(*at) < CACHE_TTL);
+            if cache.len() >= CACHE_MAX {
+                if let Some(k) = cache.keys().next().cloned() {
+                    cache.remove(&k);
+                }
+            }
+        }
+        // Reuse the same entry shape; only `tracks_only` is populated here.
+        cache.insert(
+            key,
+            (
+                Instant::now(),
+                SearchResults {
+                    query: query.to_string(),
+                    tracks: Vec::new(),
+                    artists: Vec::new(),
+                    albums: Vec::new(),
+                    playlists: Vec::new(),
+                    providers_ok: Vec::new(),
+                    providers_failed: Vec::new(),
+                    took_ms: 0,
+                    tracks_only: Some(merged.clone()),
+                },
+            ),
+        );
+        merged
     }
 
     /// Trending + discovery across providers, merged and ranked.
@@ -206,6 +295,29 @@ impl Aggregator {
             self.search(genre, limit).await.tracks
         } else {
             filtered.into_iter().take(limit).collect()
+        }
+    }
+
+    /// Genre-scoped discovery for shelves: tracks only, one request per
+    /// provider, no metadata payload. Same filtering rules as `by_genre`.
+    pub async fn by_genre_tracks_only(&self, genre: &str, limit: usize) -> Vec<Track> {
+        let g = crate::models::normalise(genre);
+        let merged = self.search_tracks_only(genre, limit * 2).await;
+        let filtered: Vec<Track> = merged
+            .into_iter()
+            .filter(|t| {
+                t.genre
+                    .as_deref()
+                    .map(|x| crate::models::normalise(x).contains(&g))
+                    .unwrap_or(false)
+            })
+            .take(limit)
+            .collect();
+        if filtered.is_empty() {
+            // A provider's own text matches beat an empty shelf.
+            self.search_tracks_only(genre, limit).await
+        } else {
+            filtered
         }
     }
 
@@ -416,6 +528,32 @@ mod tests {
             .map(|i| track("audius", &i.to_string(), &format!("T{i}"), "A", AudioKind::Full))
             .collect();
         assert_eq!(merge_duplicates(many, 10).len(), 10);
+    }
+
+    #[test]
+    fn genre_tracks_only_never_asks_for_albums_or_artists() {
+        // The shelf path exists because Home fired 84 catalogue requests
+        // (7 shelves x 4 providers x 3 calls). This pins the contract: the
+        // tracks-only path must never grow the other two calls back.
+        let src = include_str!("aggregator.rs");
+        let body = src
+            .split("pub async fn search_tracks_only")
+            .nth(1)
+            .and_then(|s| s.split("pub async fn trending").next())
+            .expect("search_tracks_only body");
+        assert!(
+            !body.contains("search_albums"),
+            "the shelf path must not fetch albums"
+        );
+        assert!(
+            !body.contains("search_artists"),
+            "the shelf path must not fetch artists"
+        );
+        assert!(body.contains("search_tracks"));
+        assert!(
+            body.contains("SHELF_PROVIDER_BUDGET_MS"),
+            "every shelf provider call must be time-boxed"
+        );
     }
 
     #[test]

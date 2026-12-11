@@ -121,7 +121,7 @@ pub fn http_client() -> reqwest::Client {
     static ONCE: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     ONCE.get_or_init(|| {
         reqwest::Client::builder()
-            .user_agent("BANNU-MUSIC/1.0 (+https://github.com/saksham123107-pixel/BANNU-MUSIC)")
+            .user_agent("JustMusic/1.0 (+https://github.com/saksham123107-pixel/BANNU-MUSIC)")
             .timeout(std::time::Duration::from_secs(12))
             .connect_timeout(std::time::Duration::from_secs(6))
             .pool_max_idle_per_host(4)

@@ -1,5 +1,5 @@
 /**
- * BANNU MUSIC — frontend entry point.
+ * JustMusic — frontend entry point.
  *
  * Boot order matters: the shell is mounted first so the player exists before any
  * screen tries to use it, then the router resolves the current hash. Nothing is

@@ -159,6 +159,11 @@ pub struct SearchResults {
     pub providers_ok: Vec<String>,
     pub providers_failed: Vec<ProviderError>,
     pub took_ms: u64,
+    /// Internal cache field for `Aggregator::search_tracks_only`. Never sent to
+    /// the UI (the frontend contract is unchanged); skipped so the JSON stays
+    /// identical to what the app already expects.
+    #[serde(skip)]
+    pub tracks_only: Option<Vec<Track>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
