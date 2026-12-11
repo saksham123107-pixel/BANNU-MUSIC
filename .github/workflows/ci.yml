@@ -73,16 +73,24 @@ jobs:
             # compile errors at column 0 and test failures under a "failures:"
             # banner, so both shapes are captured; the fallback is the log tail,
             # which always exists.
-            # NB: strip carriage returns with `tr`, not `${var//\r/}` — that
-            # pattern is a plain "r" to bash and deletes every letter r.
-            grep -aE "^(error|failures:|test .* FAILED|---- |thread )" test.log \
-              | head -60 | tr -d '\r' | while IFS= read -r line; do
+            # Cargo writes ANSI colour even into a pipe here, so the colour codes
+            # must be stripped BEFORE matching: `^error` never matches a line that
+            # actually begins with ESC[1mESC[91merror. This is why the first
+            # version of this step reported only compile chatter.
+            sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' test.log | tr -d '\r' > clean.log
+            grep -nE "error(\[E[0-9]+\])?:|^error|panicked at|test result: FAILED|^failures:" clean.log \
+              | head -60 | while IFS= read -r line; do
                 echo "::error title=rust::${line}"
               done
-            echo "--- tail ---"
-            tail -c 4000 test.log | tr -d '\r' | tail -40 | while IFS= read -r line; do
-              echo "::error title=rust-tail::${line}"
-            done
+            # Context around the first compiler error, which is what is actually
+            # needed to fix it.
+            if grep -qE "error(\[E[0-9]+\])?:" clean.log; then
+              grep -nE "error(\[E[0-9]+\])?:" clean.log | head -1 | cut -d: -f1 | while read -r n; do
+                sed -n "${n},$((n+25))p" clean.log | while IFS= read -r line; do
+                  echo "::error title=rust-context::${line}"
+                done
+              done
+            fi
           else
             echo "::error title=rust::test.log missing"
           fi
