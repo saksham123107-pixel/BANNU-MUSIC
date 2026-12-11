@@ -129,11 +129,11 @@ jobs:
           EXE=$(find src-tauri/target -path '*release/bannu-music.exe' | head -1)
           if [ -z "$EXE" ]; then echo "::error::release exe not found"; exit 1; fi
           mkdir -p portable
-          cp "$EXE" portable/BANNU-MUSIC.exe
+          cp "$EXE" portable/JustMusic.exe
           printf '%s\n' \
-            'BANNU MUSIC - portable build' \
-            '============================' \
-            'Run BANNU-MUSIC.exe directly. No installer, no admin rights.' \
+            'JustMusic - portable build' \
+            '=========================' \
+            'Run JustMusic.exe directly. No installer, no admin rights.' \
             '' \
             'Requirement: Microsoft Edge WebView2 Runtime (present on Windows 10/11 by' \
             'default). If the window does not appear, install it from:' \
@@ -141,13 +141,13 @@ jobs:
             '' \
             'Your library lives in %APPDATA%\music.bannu.app and the cache in' \
             '%LOCALAPPDATA%\music.bannu.app.' > portable/README.txt
-          cd portable && 7z a ../out/BANNU-MUSIC-portable.zip . && cd ..
+          cd portable && 7z a ../out/JustMusic-portable.zip . && cd ..
           ls -la out
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BANNU-MUSIC-windows
+          name: JustMusic-windows
           path: out/*
           if-no-files-found: error
 
@@ -277,7 +277,7 @@ jobs:
           found=0
           while IFS= read -r apk; do
             abi=$(basename "$(dirname "$(dirname "$apk")")")
-            cp -v "$apk" "out/BANNU-MUSIC-${abi}.apk"
+            cp -v "$apk" "out/JustMusic-${abi}.apk"
             found=$((found+1))
           done < <(find src-tauri/gen/android -name '*.apk' -type f)
           echo "APKs collected: $found"
@@ -287,15 +287,15 @@ jobs:
             exit 1
           fi
           # One archive as well, so a single download gets every ABI.
-          cd out && zip -9 ../BANNU-MUSIC-android-apks.zip *.apk && cd ..
+          cd out && zip -9 ../JustMusic-android-apks.zip *.apk && cd ..
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BANNU-MUSIC-android
+          name: JustMusic-android
           path: |
-            out/BANNU-MUSIC-android-apks.zip
-            out/BANNU-MUSIC-*.apk
+            JustMusic-android-apks.zip
+            out/JustMusic-*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -352,6 +352,6 @@ jobs:
           else
             gh release create "$TAG" release/* \
               --repo "$GITHUB_REPOSITORY" \
-              --title "BANNU MUSIC $TAG" \
+              --title "JustMusic $TAG" \
               --notes "Windows x64 (MSI, NSIS installer, portable zip) and Android APKs, built from $GITHUB_SHA. \`SHA256SUMS.txt\` lists the checksums."
           fi
