@@ -59,7 +59,7 @@ jobs:
           desktop_package = root / "desktop/package.json"
           if desktop_package.exists():
               data = json.loads(desktop_package.read_text(encoding="utf-8"))
-              data.setdefault("scripts", {})["dist"] = "electron-builder --config electron-builder.js"
+              data.setdefault("scripts", {})["dist"] = "electron-builder --config electron-builder.js --win nsis --x64 --publish never --debug"
               desktop_package.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
           readme = root / "README.md"
           text = readme.read_text(encoding="utf-8")
@@ -132,7 +132,10 @@ jobs:
         run: npm install
       - name: Package Windows desktop app
         working-directory: desktop
-        run: npm run dist
+        run: |
+          npm run dist
+          if (!(Test-Path "dist")) { throw "electron-builder produced no desktop/dist output" }
+          Get-ChildItem -Recurse dist | Select-Object FullName, Length
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
