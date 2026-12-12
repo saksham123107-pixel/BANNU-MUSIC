@@ -1,0 +1,169 @@
+name: Port Spotless into JustMusic
+
+on:
+  push:
+    branches: [justmusic-port]
+    paths:
+      - .github/workflows/port-spotless.yml
+
+permissions:
+  contents: write
+
+jobs:
+  port:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out BANNU-MUSIC
+        uses: actions/checkout@v4
+        with:
+          ref: justmusic-port
+          fetch-depth: 0
+
+      - name: Download and port the upstream source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/justmusic-source
+          curl --fail --location --retry 3 \
+            https://codeload.github.com/Dj2Swagittarius/spotless/zip/refs/heads/main \
+            --output /tmp/spotless.zip
+          unzip -q /tmp/spotless.zip -d /tmp/justmusic-source
+          SOURCE_DIR="$(find /tmp/justmusic-source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          test -n "$SOURCE_DIR"
+          test -f "$SOURCE_DIR/LICENSE"
+          cp .github/workflows/port-spotless.yml /tmp/port-spotless.yml
+          rsync -a --delete --exclude='.git/' --exclude='.github/workflows/port-spotless.yml' "$SOURCE_DIR/" ./
+          mkdir -p .github/workflows
+          cp /tmp/port-spotless.yml .github/workflows/port-spotless.yml
+
+          # Keep the upstream README as a reference; JustMusic gets its own project README.
+          cp README.md UPSTREAM_README.md
+
+          # Rebrand user-facing names and project identifiers without rewriting upstream URLs,
+          # API route names, or the original copyright/license text.
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+
+          root = Path(".")
+          text_suffixes = {
+              ".md", ".mdx", ".txt", ".json", ".js", ".cjs", ".mjs", ".ts", ".tsx",
+              ".css", ".html", ".xml", ".yml", ".yaml", ".toml", ".properties",
+              ".kt", ".kts", ".sh", ".bat", ".svg"
+          }
+          for path in root.rglob("*"):
+              if not path.is_file() or ".git" in path.parts or path.name == "LICENSE":
+                  continue
+              if path.suffix.lower() not in text_suffixes:
+                  continue
+              try:
+                  original = path.read_text(encoding="utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+              updated = original.replace("Spotless", "JustMusic").replace("SPOTLESS", "JUSTMUSIC")
+              updated = updated.replace("spotless-desktop", "justmusic-desktop")
+              updated = updated.replace("app.spotless", "app.justmusic")
+              if path.name == "package.json":
+                  try:
+                      data = json.loads(updated)
+                      if data.get("name") == "spotless":
+                          data["name"] = "justmusic"
+                      if data.get("name") == "spotless-desktop":
+                          data["name"] = "justmusic-desktop"
+                      if data.get("productName") == "Spotless":
+                          data["productName"] = "JustMusic"
+                      updated = json.dumps(data, indent=2) + "\n"
+                  except json.JSONDecodeError:
+                      pass
+              if updated != original:
+                  path.write_text(updated, encoding="utf-8")
+
+          license_text = (root / "LICENSE").read_text(encoding="utf-8")
+          assert "MIT License" in license_text
+          PY
+
+          cat > README.md <<'EOF'
+          # JustMusic
+
+          JustMusic is a self-hosted music streaming platform ported from
+          [Spotless](https://github.com/Dj2Swagittarius/spotless). It retains the upstream
+          full-stack architecture: a Next.js music server, an Electron desktop client, and
+          a native Android client.
+
+          ## Architecture
+
+          - **Server:** Next.js application, local music library scanning, streaming APIs,
+            user profiles, playlists, and integrations.
+          - **Windows desktop:** Electron client that connects to a JustMusic server.
+          - **Android:** Native Kotlin client that connects to the same server.
+          - **Deployment:** Docker / Docker Compose and local Node.js development.
+
+          ## Quick start
+
+          See [UPSTREAM_README.md](UPSTREAM_README.md) for complete setup, configuration,
+          environment variables, Docker deployment, integrations, and troubleshooting.
+
+          ```bash
+          cp .env.example .env
+          docker compose up -d --build
+          ```
+
+          Open the server at http://localhost:3000. For Windows, build the desktop client
+          from desktop/ using its documented Electron build script. The desktop client is
+          a companion to the server; it is not a standalone local-only player.
+
+          ## Development
+
+          Requirements: Node.js 22 or newer.
+
+          ```bash
+          npm ci
+          npm run dev
+          npm run typecheck
+          npm test
+          npm run build
+          ```
+
+          ## Upstream attribution and license
+
+          JustMusic is a rebrand/port of Spotless by the Spotless contributors.
+          The upstream project is available at
+          https://github.com/Dj2Swagittarius/spotless.
+
+          This repository retains the upstream MIT LICENSE unchanged. See
+          NOTICE.md for attribution details. The original README is retained
+          as UPSTREAM_README.md.
+          EOF
+
+          cat > NOTICE.md <<'EOF'
+          # Third-party attribution
+
+          This project is based on Spotless, originally published at
+          https://github.com/Dj2Swagittarius/spotless.
+
+          Copyright (c) 2026 latestshift.tech on Original Repo
+          Additional contributors are credited in the upstream repository and its history.
+
+          Spotless is distributed under the MIT License. The upstream LICENSE file is
+          retained in this repository without modification. The MIT license permits use,
+          modification, distribution, and sublicensing subject to retaining the copyright
+          and permission notice.
+
+          JustMusic is an independent rebrand/port maintained in this repository; it is
+          not represented as the official upstream Spotless project.
+          EOF
+
+          test -f package.json
+          test -f desktop/main.js
+          test -d android/app/src/main
+          test -f LICENSE
+          node -e "const p=require('./package.json'); if(p.name!=='justmusic') process.exit(1)"
+          git status --short
+
+      - name: Commit the imported project
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Port Spotless architecture and rebrand as JustMusic"
+          git push origin HEAD:justmusic-port
