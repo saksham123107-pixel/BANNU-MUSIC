@@ -39,6 +39,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import json
           root = Path(".")
           skip = {".git", "node_modules", ".next", "build", "dist", ".gradle"}
           for p in root.rglob("*"):
@@ -55,7 +56,12 @@ jobs:
               s = s.replace("github.com/Dj2Swagittarius/justmusic", "github.com/Dj2Swagittarius/spotless")
               if s != original:
                   p.write_text(s, encoding="utf-8")
-          readme = root / "README.md"
+          desktop_package = root / "desktop/package.json"
+          if desktop_package.exists():
+              data = json.loads(desktop_package.read_text(encoding="utf-8"))
+              data.setdefault("scripts", {})["dist"] = "electron-builder --config electron-builder.js"
+              desktop_package.write_text(json.dumps(data, indent=2) + "\\n", encoding="utf-8")
+                    readme = root / "README.md"
           text = readme.read_text(encoding="utf-8")
           credit = (
               "\n\n---\n\n"
