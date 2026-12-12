@@ -2,6 +2,7 @@ import { api } from "../lib/ipc";
 import { escapeHtml, h } from "../lib/dom";
 import { loadingState, toast } from "../components/ui";
 import { pageHead } from "./helpers";
+import { player } from "../core/player";
 import { icon } from "../lib/icons";
 import { capabilityLabel } from "../lib/format";
 import type { RouteContext } from "../router";
@@ -138,6 +139,50 @@ export async function settingsView(ctx: RouteContext): Promise<HTMLElement> {
   });
   storageCard.append(openData);
 
+  // ── playback diagnostics ─────────────────────────────────────────────
+  // A stream that fails leaves nothing to look at: the media element reports a
+  // number, not a reason. This surface exists so a failure can be described
+  // precisely instead of guessed at — the resolved URL shape is the difference
+  // between "the proxy never got a URL" and "the provider refused us".
+  const diagCard = h("section", { class: "panel" });
+  diagCard.append(h("div", { class: "section-title" }, h("h2", { text: "Playback diagnostics" })));
+  const diagBody = h("div", {});
+  diagCard.append(diagBody);
+
+  const paintDiagnostics = (): void => {
+    const snap = player.snapshot();
+    const rows: Array<[string, string]> = [
+      ["State", snap.error ? "failed" : snap.playing ? "playing" : snap.loading ? "loading" : "idle"],
+      ["Track", snap.track ? `${snap.track.title} — ${snap.track.artist}` : "nothing loaded"],
+      ["Source", snap.streamOrigin ?? "no stream resolved yet"],
+      ["Format", snap.kind ?? "—"],
+      ["Last error", snap.error ?? "none"],
+    ];
+    const wrap = h("div", {});
+    for (const [label, value] of rows) {
+      const r = h("div", {
+        class: "row",
+        style:
+          "justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--stroke);align-items:flex-start",
+      });
+      r.innerHTML = `<span class="small" style="font-weight:600;white-space:nowrap">${escapeHtml(label)}</span>
+        <span class="small muted" style="text-align:right;word-break:break-all">${escapeHtml(value)}</span>`;
+      wrap.append(r);
+    }
+    diagBody.replaceChildren(wrap);
+  };
+  paintDiagnostics();
+  // The router has no teardown hook, but `isCurrent()` flips on navigation.
+  // Self-unsubscribing when the view is no longer current stops the listener
+  // outliving the DOM it paints into.
+  const unsubscribe = player.subscribe(() => {
+    if (!ctx.isCurrent()) {
+      unsubscribe();
+      return;
+    }
+    paintDiagnostics();
+  });
+
   // ── privacy ──────────────────────────────────────────────────────────
   const privCard = h("section", { class: "panel" });
   privCard.append(h("div", { class: "section-title" }, h("h2", { text: "Privacy" })));
@@ -158,7 +203,6 @@ export async function settingsView(ctx: RouteContext): Promise<HTMLElement> {
   });
   privCard.append(clearHistory);
 
-  body.append(provCard, playCard, storageCard, privCard);
-  void ctx;
+  body.append(provCard, diagCard, playCard, storageCard, privCard);
   return root;
 }

@@ -133,6 +133,8 @@ export function formatDate(ms: number): string {
  */
 export function toPlayableUrl(url: string): string {
   if (url.startsWith("file://")) return convertFileSrc(url.slice("file://".length));
-  if (url.startsWith("stream/")) return convertFileSrc(url, "justmusic");
+  // `resolve_stream_url` already returns an absolute, platform-correct URL built
+  // by Tauri's own converter in Rust. Re-deriving it here is what produced a
+  // URL the media element rejected; pass it through untouched.
   return url;
 }

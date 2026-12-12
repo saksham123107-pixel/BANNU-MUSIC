@@ -554,12 +554,21 @@ pub async fn resolve_stream_url(
     }
 
     let id = registry.insert(resolved.url, Vec::new());
-    // The frontend turns this into the platform-correct URL with Tauri's
-    // `convertFileSrc` (`http://justmusic.localhost/...` on Windows and
-    // Android, `justmusic://localhost/...` elsewhere). Building the origin here
-    // would be right on one target and a silent 404 on the other.
+    // Build the URL *here*, with Tauri's own converter. The frontend used to
+    // call `convertFileSrc` for this and pass `stream/<id>` as if it were a
+    // file path, which relies on that helper treating a relative path exactly
+    // like an absolute one. It does not everywhere: on Windows this produced a
+    // URL the webview handed to the media element and got
+    // MEDIA_ERR_SRC_NOT_SUPPORTED back, which is the "could not stream" toast.
+    // `convert_file_src` is Tauri's documented Rust equivalent and applies the
+    // platform rule itself (http://justmusic.localhost on Windows/Android,
+    // justmusic://localhost elsewhere).
+    let url = window
+        .convert_file_src(format!("stream/{id}"), Some(crate::stream_proxy::PROTOCOL))
+        .map_err(|e| format!("could not build the stream URL: {e}"))?
+        .to_string();
     Ok(crate::stream_proxy::StreamHandle {
-        url: format!("stream/{id}"),
+        url,
         kind: resolved.kind.as_str().to_string(),
     })
 }

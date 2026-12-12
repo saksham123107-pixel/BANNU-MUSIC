@@ -197,6 +197,10 @@ pub fn handle_stream_request<R: tauri::Runtime>(
         for (k, v) in headers_for(&entry.url).into_iter().chain(entry.headers.clone()) {
             req = req.header(k, v);
         }
+        // Forward the range untouched: the parser in `byterange` is used for
+        // the *response* side (Content-Range formatting and tests), but the
+        // upstream already understands the header and clamping it here would
+        // turn a legal 206 into a wrong one when the size is not yet known.
         if let Some(r) = &range {
             req = req.header(header::RANGE, r);
         }

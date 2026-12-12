@@ -12,6 +12,7 @@
 //! and it behaves identically on Windows and Android without any FFI.
 
 pub mod aggregator;
+pub mod byterange;
 pub mod cache;
 pub mod commands;
 pub mod db;

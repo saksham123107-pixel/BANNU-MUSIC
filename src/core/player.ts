@@ -30,6 +30,8 @@ export interface PlayerSnapshot {
   kind: AudioKind | null;
   error: string | null;
   buffered: number;
+  /** Scheme+host of the last stream URL, for the diagnostics readout. */
+  streamOrigin: string | null;
 }
 
 const STORAGE_KEY = "bannu.player.v1";
@@ -61,6 +63,8 @@ class Player {
   private preloadedUrl: string | null = null;
   private lastPositionUpdate = 0;
   private preloadedIndex: number | null = null;
+  /** Last URL handed to the media element, for the diagnostics readout. */
+  private lastResolvedUrl: string | null = null;
 
   constructor() {
     this.audio = new Audio();
@@ -78,6 +82,25 @@ class Player {
     this.listeners.add(fn);
     fn(this.snapshot());
     return () => this.listeners.delete(fn);
+  }
+
+  /**
+   * Reduce a stream URL to `<scheme>://<host>/<first segment>`.
+   *
+   * The full URL is a signed/CDN link that changes constantly and is long; the
+   * origin plus the first path segment is what distinguishes a broken scheme
+   * (`justmusic://` vs `http://justmusic.localhost`) from a provider problem,
+   * which is the whole point of showing it.
+   */
+  private streamOriginOf(url: string | null): string | null {
+    if (!url) return null;
+    try {
+      const u = new URL(url);
+      const first = u.pathname.split("/").filter(Boolean)[0] ?? "";
+      return `${u.protocol}//${u.host}/${first}`;
+    } catch {
+      return url.slice(0, 40);
+    }
   }
 
   private emit(): void {
@@ -101,6 +124,7 @@ class Player {
       kind: this.kind,
       error: this.error,
       buffered: this.buffered,
+      streamOrigin: this.streamOriginOf(this.lastResolvedUrl),
     };
   }
 
@@ -234,7 +258,12 @@ class Player {
       // If the user moved on while we were resolving, drop this result.
       if (this.queue[this.index]?.id !== track.id) return;
       this.kind = resolved.kind;
-      this.audio.src = toPlayableUrl(resolved.url);
+      const url = toPlayableUrl(resolved.url);
+      // Kept for the diagnostic surface: when a stream fails, the URL shape is
+      // the first thing worth seeing (scheme, host, path width), and it is not
+      // recoverable from a MediaError.
+      this.lastResolvedUrl = url;
+      this.audio.src = url;
       this.audio.load();
       if (autoplay) {
         await this.audio.play();
@@ -507,11 +536,23 @@ class Player {
     this.loading = false;
     this.playing = false;
     this.consecutiveErrors += 1;
+    // MediaError codes are the only diagnostic the element gives us, and they
+    // mean very different things:
+    //   1 ABORTED, 2 NETWORK, 3 DECODE, 4 SRC_NOT_SUPPORTED.
+    // Blaming "region-locked or offline" for all of them (as this did) sent the
+    // user chasing a network problem when code 4 usually means the URL itself
+    // never reached a server. Say what each code actually means.
     const code = this.audio.error?.code;
-    this.error =
-      code === 4
-        ? `Could not stream "${track?.title ?? "this track"}" — the source may be region-locked or offline`
-        : `Playback failed for "${track?.title ?? "this track"}"`;
+    const name = track?.title ?? "this track";
+    if (code === 2) {
+      this.error = `Network error while streaming "${name}" — check your connection`;
+    } else if (code === 3) {
+      this.error = `"${name}" could not be decoded — the file may be corrupt`;
+    } else if (code === 4) {
+      this.error = `Could not load "${name}" — the audio source was rejected`;
+    } else {
+      this.error = `Playback of "${name}" was interrupted`;
+    }
     this.emit();
     // Do not silently swallow the failure: surface it, then try the next track
     // a bounded number of times so one dead stream does not end the session.
