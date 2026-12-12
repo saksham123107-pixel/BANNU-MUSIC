@@ -6,7 +6,7 @@ Point it at a folder of music and it gives you a dark-themed player with profile
 internet radio, an optional AI DJ, and Lidarr, Spotify and Last.fm integrations. Everything runs from one Docker
 image with an SQLite database; your audio files stay where they are and are only ever read.
 
-JustMusic is developed by lateshift.tech, with contributions from Gokulnath A R
+JustMusic is a community rebrand of Spotless, originally developed by lateshift.tech, with contributions from Gokulnath A R
 ([@argokulnath](https://github.com/argokulnath)) and others (see [LICENSE](LICENSE)).
 If it's useful to you, you can support development through [GitHub Sponsors](https://github.com/sponsors/Dj2Swagittarius)
 or [Ko-fi](https://ko-fi.com/dj2swagittarius).
