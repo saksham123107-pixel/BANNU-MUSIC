@@ -13,6 +13,7 @@ pub mod local;
 pub mod lyrics;
 pub mod openverse;
 pub mod radio;
+pub mod ytdlp;
 
 use crate::models::{Album, Artist, Playlist, Track};
 use std::future::Future;

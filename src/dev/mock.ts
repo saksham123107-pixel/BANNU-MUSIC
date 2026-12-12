@@ -40,17 +40,17 @@ const t = (
 
 const TRACKS: Track[] = [
   t("audius:a1", "Kesariya", "Arijit Singh", "Brahmastra", "full", 268_000),
-  t("deezer:d2", "Tum Hi Ho", "Arijit Singh", "Aashiqui 2", "preview", 262_000),
+  t("audius:d2", "Tum Hi Ho", "Arijit Singh", "Aashiqui 2", "full", 262_000),
   t("audius:a3", "Apna Bana Le", "Arijit Singh", "Bhediya", "full", 261_000),
-  t("deezer:d4", "Chaleya", "Anirudh Ravichander", "Jawan", "preview", 195_000),
+  t("audius:d4", "Chaleya", "Anirudh Ravichander", "Jawan", "full", 195_000),
   t("audius:a5", "Raata Lambiyan", "Asees Kaur", "Shershaah", "full", 300_000),
-  t("itunes:i6", "Tere Hawaale", "Arijit Singh", "Laal Singh Chaddha", "preview", 320_000),
+  t("audius:i6", "Tere Hawaale", "Arijit Singh", "Laal Singh Chaddha", "full", 320_000),
   t("audius:a7", "Gehra Hua", "Pritam", "Brahmastra", "full", 254_000),
-  t("deezer:d8", "Kala Chashma", "Badshah", "Baar Baar Dekho", "preview", 187_000),
+  t("audius:d8", "Kala Chashma", "Badshah", "Baar Baar Dekho", "full", 187_000),
   t("audius:a9", "Naatu Naatu", "M. M. Keeravani", "RRR", "full", 216_000),
-  t("itunes:i10", "Bhool Bhulaiyaa 3", "Pitbull", "Bhool Bhulaiyaa 3", "preview", 205_000),
+  t("audius:i10", "Bhool Bhulaiyaa 3", "Pitbull", "Bhool Bhulaiyaa 3", "full", 205_000),
   t("audius:a11", "Lutt Le Gaya", "Arijit Singh", "Animal", "full", 241_000),
-  t("deezer:d12", "Zinda Banda", "Anirudh Ravichander", "Jawan", "preview", 258_000),
+  t("audius:d12", "Zinda Banda", "Anirudh Ravichander", "Jawan", "full", 258_000),
 ];
 
 /** Openly licensed and live sources, so the new shelves can be seen in dev. */
@@ -78,12 +78,12 @@ const shelf = (title: string, subtitle: string | null, tracks: Track[]): Shelf =
 });
 
 const ALBUM_LIST: Album[] = [
-  { id: "deezer:al1", provider: "deezer", title: "Brahmastra", artist: "Pritam", year: 2022, artwork: null, trackCount: 10 },
-  { id: "deezer:al2", provider: "deezer", title: "Animal", artist: "Various", year: 2023, artwork: null, trackCount: 14 },
-  { id: "itunes:al3", provider: "itunes", title: "Aashiqui 2", artist: "Jeet Gannguli", year: 2013, artwork: null, trackCount: 12 },
-  { id: "deezer:al4", provider: "deezer", title: "Jawan", artist: "Anirudh", year: 2023, artwork: null, trackCount: 9 },
-  { id: "deezer:al5", provider: "deezer", title: "Shershaah", artist: "Various", year: 2021, artwork: null, trackCount: 11 },
-  { id: "itunes:al6", provider: "itunes", title: "RRR", artist: "M. M. Keeravani", year: 2022, artwork: null, trackCount: 8 },
+  { id: "audius:al1", provider: "audius", title: "Brahmastra", artist: "Pritam", year: 2022, artwork: null, trackCount: 10 },
+  { id: "audius:al2", provider: "audius", title: "Animal", artist: "Various", year: 2023, artwork: null, trackCount: 14 },
+  { id: "audius:al3", provider: "audius", title: "Aashiqui 2", artist: "Jeet Gannguli", year: 2013, artwork: null, trackCount: 12 },
+  { id: "audius:al4", provider: "audius", title: "Jawan", artist: "Anirudh", year: 2023, artwork: null, trackCount: 9 },
+  { id: "audius:al5", provider: "audius", title: "Shershaah", artist: "Various", year: 2021, artwork: null, trackCount: 11 },
+  { id: "audius:al6", provider: "audius", title: "RRR", artist: "M. M. Keeravani", year: 2022, artwork: null, trackCount: 8 },
 ];
 
 const ARTISTS = ["Arijit Singh", "Anirudh Ravichander", "Pritam", "Shreya Ghoshal", "Badshah", "A. R. Rahman"].map(
@@ -132,7 +132,7 @@ const handlers: Record<string, (args: any) => unknown> = {
     artists: ARTISTS.slice(0, 4),
     albums: ALBUM_LIST.slice(0, 4),
     playlists: PLAYLISTS.slice(0, 2),
-    providersOk: ["audius", "deezer", "itunes"],
+    providersOk: ["audius", "archive", "openverse"],
     providersFailed: [],
     tookMs: 412,
   }),
@@ -158,18 +158,17 @@ const handlers: Record<string, (args: any) => unknown> = {
   local_folders: () => ["C:\\Users\\you\\Music", "D:\\Bollywood"],
   downloads: () => ({
     entries: [
-      { trackId: "deezer:d2", file: "deezer_d2", bytes: 720_000, cachedAt: Date.now() - 86_400_000, track: TRACKS[1] },
-      { trackId: "itunes:i6", file: "itunes_i6", bytes: 810_000, cachedAt: Date.now() - 172_800_000, track: TRACKS[5] },
+      { trackId: "audius:d2", file: "audius_d2", bytes: 720_000, cachedAt: Date.now() - 86_400_000, track: TRACKS[1] },
+      { trackId: "audius:i6", file: "audius_i6", bytes: 810_000, cachedAt: Date.now() - 172_800_000, track: TRACKS[5] },
     ],
     totalBytes: 1_530_000,
   }),
   providers: () => [
     { id: "audius", name: "Audius", enabled: true, capability: "full", note: "Open Audio Protocol — full songs.", healthy: true },
-    { id: "deezer", name: "Deezer", enabled: true, capability: "preview", note: "90M+ catalogue, 30s previews.", healthy: true },
-    { id: "itunes", name: "iTunes Store", enabled: true, capability: "preview", note: "Apple catalogue, 30s previews.", healthy: true },
     { id: "archive", name: "Internet Archive", enabled: true, capability: "full", note: "Public-domain and Creative-Commons audio, full-length.", healthy: true },
     { id: "openverse", name: "Openverse", enabled: true, capability: "full", note: "Openly licensed music from Jamendo and others.", healthy: true },
     { id: "radio", name: "Radio Browser", enabled: true, capability: "full", note: "~50,000 live internet radio stations.", healthy: true },
+    { id: "web", name: "Web (yt-dlp)", enabled: true, capability: "full", note: "Full-length audio resolved by yt-dlp.", healthy: true },
     { id: "local", name: "Local files", enabled: true, capability: "local", note: "Your own files.", healthy: true },
   ],
   provider_health: () => [],
@@ -201,6 +200,15 @@ const handlers: Record<string, (args: any) => unknown> = {
     ],
   }),
   resolve_track: () => ({ url: "https://example.invalid/a.mp3", kind: "full", title: "", artist: "" }),
+  // Mirrors the real command's shape. The dev bridge has no Rust proxy, so it
+  // returns a plain URL the element tries (and fails on, as in the sandbox)
+  // rather than inventing a working stream.
+  resolve_stream_url: () => ({
+    url: "https://example.invalid/a.mp3",
+    kind: "full",
+    title: "",
+    artist: "",
+  }),
   media_update: () => null,
   supported_audio_extensions: () => ["mp3", "flac"],
 };

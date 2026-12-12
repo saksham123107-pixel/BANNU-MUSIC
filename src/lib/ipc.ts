@@ -38,6 +38,7 @@ export const api = {
   explore: () => call<Shelf[]>("explore"),
 
   resolveTrack: (track: Track) => call<ResolvedTrack>("resolve_track", { track }),
+  resolveStreamUrl: (track: Track) => call<ResolvedTrack>("resolve_stream_url", { track }),
 
   likedTracks: () => call<Track[]>("liked_tracks"),
   setLike: (track: Track, liked: boolean) => call<boolean>("set_like", { track, liked }),

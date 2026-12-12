@@ -230,7 +230,7 @@ class Player {
     }
 
     try {
-      const resolved = await api.resolveTrack(track);
+      const resolved = await api.resolveStreamUrl(track);
       // If the user moved on while we were resolving, drop this result.
       if (this.queue[this.index]?.id !== track.id) return;
       this.kind = resolved.kind;
@@ -275,7 +275,7 @@ class Player {
     if (nextPos < 0 || nextPos >= this.order.length) return;
     this.preloadedIndex = nextPos;
     try {
-      const resolved = await api.resolveTrack(next);
+      const resolved = await api.resolveStreamUrl(next);
       this.preload.src = toPlayableUrl(resolved.url);
       this.preload.load();
       this.preloadedUrl = resolved.url;

@@ -1,7 +1,7 @@
 {
   "name": "bannu-music",
   "private": true,
-  "version": "1.0.10",
+  "version": "1.0.11",
   "type": "module",
   "description": "JustMusic — premium cross-platform music streaming app (Tauri 2 + Rust)",
   "scripts": {

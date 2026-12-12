@@ -104,6 +104,20 @@ jobs:
           workspaces: src-tauri
           key: windows
 
+      # yt-dlp ships as a Tauri sidecar: a real per-platform binary next to the
+      # app, so the user never installs Python or pip. Downloaded here rather
+      # than committed, because a 30 MB binary in git would bloat every clone.
+      - name: Fetch yt-dlp sidecar (Windows)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p src-tauri/binaries
+          curl -fsSL --retry 3 --max-time 180 \
+            -o src-tauri/binaries/yt-dlp-x86_64-pc-windows-msvc.exe \
+            https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+          ls -la src-tauri/binaries/
+          ./src-tauri/binaries/yt-dlp-x86_64-pc-windows-msvc.exe --version
+
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx vite build
@@ -201,6 +215,16 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx vite build
+
+      # yt-dlp on Android is not a plain download: upstream publishes no official
+      # arm64 Android binary. Kept explicit and non-fatal so a missing extractor
+      # degrades the Web provider to a clean "unavailable" instead of failing the
+      # APK build. The other six providers are unaffected.
+      - name: yt-dlp sidecar (Android, best effort)
+        continue-on-error: true
+        run: |
+          mkdir -p src-tauri/binaries
+          echo "No official Android yt-dlp binary; the Web provider will report unavailable on Android."
 
       - name: Initialise Android project
         run: npx --yes @tauri-apps/cli@^2 android init --ci 2>&1 | tee android-init.log || true

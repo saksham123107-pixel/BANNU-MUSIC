@@ -44,6 +44,8 @@ export function providerLabel(provider: string): string {
       return "Deezer";
     case "itunes":
       return "iTunes";
+    case "web":
+      return "Web";
     case "archive":
       return "Internet Archive";
     case "openverse":
@@ -117,11 +119,20 @@ export function formatDate(ms: number): string {
 }
 
 /**
- * Local files come back from Rust as `file://<absolute path>`; Tauri's own
- * helper converts that to the correct asset origin for the platform. Provider
- * HTTPS URLs pass through unchanged.
+ * Turn a resolution result into something the media element can load.
+ *
+ * Three shapes arrive here:
+ *   * `file://<path>` — a local file. Tauri's helper maps it onto the scoped
+ *     asset origin for the platform.
+ *   * `stream/<id>` — a provider stream, registered in Rust and served back
+ *     same-origin by the streaming proxy. Routed through the same helper with
+ *     the `justmusic` scheme so Windows/Android get `http://justmusic.localhost`
+ *     and other platforms get `justmusic://localhost`.
+ *   * a plain `http(s)://` URL — used as-is (this is the dev mock and any
+ *     provider whose CDN does allow direct playback).
  */
 export function toPlayableUrl(url: string): string {
-  if (!url.startsWith("file://")) return url;
-  return convertFileSrc(url.slice("file://".length));
+  if (url.startsWith("file://")) return convertFileSrc(url.slice("file://".length));
+  if (url.startsWith("stream/")) return convertFileSrc(url, "justmusic");
+  return url;
 }

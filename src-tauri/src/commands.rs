@@ -504,6 +504,66 @@ pub async fn resolve_track(
     })
 }
 
+/// Resolve a track to a URL the `<audio>` element can actually load.
+///
+/// Remote tracks are routed through the Rust streaming proxy (`stream_proxy`)
+/// and come back as a same-origin URL. Pointing the element straight at a
+/// provider CDN is what broke playback for every song: the Audius stream
+/// endpoint redirects cross-origin to a node that sends no CORS headers, and
+/// the preview CDNs reject a webview request whose UA/Referer is not theirs.
+/// The proxy follows the redirect, sets the headers, and streams the bytes back
+/// from an origin the webview already trusts.
+///
+/// Local files keep using the asset protocol — no proxy, no re-encode.
+#[tauri::command]
+pub async fn resolve_stream_url(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    registry: State<'_, crate::stream_proxy::StreamRegistry>,
+    track: Track,
+) -> Result<crate::stream_proxy::StreamHandle, String> {
+    if track.provider == "local" {
+        let path = track
+            .local_path
+            .clone()
+            .ok_or_else(|| "Local track has no file path".to_string())?;
+        if let Some(parent) = PathBuf::from(&path).parent() {
+            let _ = window.asset_protocol_scope().allow_directory(parent, true);
+        }
+        return Ok(crate::stream_proxy::StreamHandle {
+            url: asset_url(&path),
+            kind: "full".into(),
+        });
+    }
+
+    if track.audio == AudioKind::Unavailable {
+        return Err(track
+            .reason
+            .clone()
+            .unwrap_or_else(|| "This track cannot be played from any connected provider".into()));
+    }
+
+    let resolved = state.agg().resolve(&track).await?;
+    if !crate::stream_proxy::should_proxy(&resolved.url) {
+        // Anything that is not an http(s) URL (an asset URL, say) is handed
+        // back untouched; the element already knows how to load it.
+        return Ok(crate::stream_proxy::StreamHandle {
+            url: resolved.url,
+            kind: resolved.kind.as_str().to_string(),
+        });
+    }
+
+    let id = registry.insert(resolved.url, Vec::new());
+    // The frontend turns this into the platform-correct URL with Tauri's
+    // `convertFileSrc` (`http://justmusic.localhost/...` on Windows and
+    // Android, `justmusic://localhost/...` elsewhere). Building the origin here
+    // would be right on one target and a silent 404 on the other.
+    Ok(crate::stream_proxy::StreamHandle {
+        url: format!("stream/{id}"),
+        kind: resolved.kind.as_str().to_string(),
+    })
+}
+
 /// Mark a local file for the webview. The frontend converts this with Tauri's
 /// `convertFileSrc`, which picks the platform-correct asset origin
 /// (`http://asset.localhost` on Windows and Android, `asset://localhost`

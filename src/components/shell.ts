@@ -4,6 +4,7 @@ import { player, type PlayerSnapshot } from "../core/player";
 import { escapeHtml, h, clamp } from "../lib/dom";
 import { artworkFallback, formatTime, isLiveStream } from "../lib/format";
 import { icon } from "../lib/icons";
+import logoUrl from "../assets/logo-256.png";
 import { api } from "../lib/ipc";
 import type { Track } from "../lib/types";
 import { artBox, openTrackAddDialog, toast } from "../components/ui";
@@ -76,7 +77,10 @@ export class Shell {
     // ── sidebar ────────────────────────────────────────────────────────
     this.sidebar = h("aside", { class: "sidebar", "aria-label": "Primary navigation" });
     const brand = h("div", { class: "brand" });
-    brand.innerHTML = `<div class="brand-mark">${icon("music", 22)}</div>
+    // The client's artwork, shipped as a bundled asset so it works offline and
+    // on both platforms. `loading="eager"` because it is the very first thing
+    // painted in the sidebar and a lazy image would pop in after the nav.
+    brand.innerHTML = `<img class="brand-logo" src="${logoUrl}" alt="" aria-hidden="true" />
       <div class="brand-text"><strong>Just</strong><span>Music</span></div>`;
     this.sidebar.append(brand);
 

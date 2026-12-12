@@ -20,3 +20,8 @@ keystore.properties
 Thumbs.db
 out/
 portable/
+
+# Bundled sidecars are downloaded by CI, never committed: ~30 MB each and
+# platform-specific. See src-tauri/binaries/README.md.
+/src-tauri/binaries/*
+!/src-tauri/binaries/README.md

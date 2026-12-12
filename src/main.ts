@@ -31,6 +31,17 @@ shell.mount(root);
 setShell(shell);
 initialiseGlobalShortcuts();
 
+// Hand over from the inline boot screen (see index.html). Two frames, so the
+// fade starts after the shell has actually painted — removing it on the same
+// frame would flash the empty canvas underneath.
+const boot = document.getElementById("boot");
+if (boot) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    boot.classList.add("done");
+    setTimeout(() => boot.remove(), 380);
+  }));
+}
+
 // ── routes (lazy: only the active screen's module is fetched) ──────────────
 route("home", "Home", () => import("./views/home").then((m) => (ctx) => m.homeView(ctx)));
 route("explore", "Explore", () => import("./views/explore").then((m) => (ctx) => m.exploreView(ctx)));

@@ -2205,3 +2205,19 @@ img { display: block; max-width: 100%; }
   .feature-hero .fh-copy { padding: 20px 18px; }
   .feature-hero h2 { font-size: 26px; }
 }
+
+/* ── brand logo ────────────────────────────────────────────────────────────
+   The client's artwork, cropped to a rounded square so it reads as an app
+   icon in the sidebar. object-fit keeps the subject centred at any size and
+   the ring keeps it from dissolving into the cocoa sidebar. */
+.brand-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  object-fit: cover;
+  flex-shrink: 0;
+  box-shadow: 0 3px 12px rgba(20, 8, 2, 0.45), inset 0 0 0 1px rgba(255, 222, 185, 0.18);
+}
+@media (max-width: 900px) {
+  .brand-logo { width: 30px; height: 30px; border-radius: 9px; }
+}

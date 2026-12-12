@@ -18,6 +18,7 @@ pub mod db;
 pub mod models;
 pub mod providers;
 pub mod state;
+pub mod stream_proxy;
 
 use state::AppState;
 use std::sync::Arc;
@@ -33,6 +34,12 @@ pub fn run() {
         .init();
 
     tauri::Builder::default()
+        // Provider audio is fetched in Rust and re-served same-origin. See
+        // stream_proxy.rs for why the webview cannot hit the CDNs directly.
+        .register_asynchronous_uri_scheme_protocol(
+            stream_proxy::PROTOCOL,
+            stream_proxy::handle_stream_request,
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -62,6 +69,7 @@ pub fn run() {
             // Hand the state to Tauri first, then build providers from settings
             // via the managed handle (avoids using a moved value).
             app.manage(state);
+            app.manage(stream_proxy::StreamRegistry::new());
             app.state::<AppState>().rebuild_providers();
 
             tracing::info!("JustMusic core ready (cache: {})", cache_dir.display());
@@ -76,6 +84,7 @@ pub fn run() {
             commands::home,
             commands::explore,
             commands::resolve_track,
+            commands::resolve_stream_url,
             commands::liked_tracks,
             commands::set_like,
             commands::recently_played,

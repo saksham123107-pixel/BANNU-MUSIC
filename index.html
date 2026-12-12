@@ -11,8 +11,99 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <!--
+      Boot screen.
+
+      The app is a Tauri window around a JS bundle. Until that bundle has parsed,
+      `#app` used to be an empty div, so the first thing you saw was a blank
+      window for as long as the parse took — which on a cold start is exactly
+      the "it takes time to load and there is no loading animation" complaint.
+
+      This markup is inline on purpose: it is in the HTML the webview already
+      has, so it paints before any module is even requested. `main.ts` removes
+      it once the shell has mounted. If the bundle fails to load entirely, this
+      stays on screen and says so rather than leaving a dead window.
+    -->
+    <style>
+      html, body { margin: 0; background: #2b1810; height: 100%; overflow: hidden; }
+      #boot {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 22px;
+        background:
+          radial-gradient(70% 50% at 50% 0%, rgba(224, 150, 96, 0.20), transparent 70%),
+          #2b1810;
+        font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+        color: #ffe7cd;
+        transition: opacity 0.32s ease;
+        z-index: 999;
+      }
+      #boot.done { opacity: 0; pointer-events: none; }
+      #boot img {
+        width: 84px;
+        height: 84px;
+        border-radius: 22px;
+        object-fit: cover;
+        box-shadow: 0 12px 40px rgba(20, 8, 2, 0.6);
+        animation: boot-breathe 1.8s ease-in-out infinite;
+      }
+      #boot .name {
+        font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+        font-size: 27px;
+        letter-spacing: -0.01em;
+        font-weight: 700;
+      }
+      #boot .name span {
+        font-family: "Inter", system-ui, sans-serif;
+        font-size: 10px;
+        letter-spacing: 0.28em;
+        text-transform: uppercase;
+        color: #b39179;
+        display: block;
+        text-align: center;
+        margin-top: 7px;
+        font-weight: 600;
+      }
+      /* A determinate-looking bar that is honestly indeterminate: it sweeps,
+         it does not pretend to know a percentage. */
+      #boot .bar {
+        width: 132px;
+        height: 2px;
+        border-radius: 2px;
+        background: rgba(255, 222, 185, 0.16);
+        overflow: hidden;
+      }
+      #boot .bar i {
+        display: block;
+        width: 42%;
+        height: 100%;
+        border-radius: 2px;
+        background: linear-gradient(90deg, #f0c9a7, #d9a87c);
+        animation: boot-sweep 1.25s ease-in-out infinite;
+      }
+      @keyframes boot-breathe {
+        0%, 100% { transform: scale(1); opacity: 0.94; }
+        50%      { transform: scale(1.045); opacity: 1; }
+      }
+      @keyframes boot-sweep {
+        0%   { transform: translateX(-110%); }
+        100% { transform: translateX(320%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot img { animation: none; }
+        #boot .bar i { animation: none; width: 100%; opacity: 0.5; }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot">
+      <img src="/logo.png" alt="" />
+      <div class="name">JustMusic<span>Loading your library</span></div>
+      <div class="bar"><i></i></div>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

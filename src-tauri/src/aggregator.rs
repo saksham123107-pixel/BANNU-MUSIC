@@ -334,27 +334,46 @@ impl Aggregator {
     }
 
     /// Resolve a track id to a playable URL, verifying playability at play time.
+    ///
+    /// If the owning provider cannot produce a stream, this falls back to the
+    /// web extractor (`web` provider, backed by yt-dlp) *before* giving up. That
+    /// ordering is what keeps a stale catalogue entry or a disabled-streaming
+    /// artist from turning into a dead play button: the track still plays, in
+    /// full, from whatever source the extractor can find.
     pub async fn resolve(&self, track: &Track) -> Result<Resolved, String> {
-        if track.audio == AudioKind::Unavailable {
-            return Err(track
-                .reason
-                .clone()
-                .unwrap_or_else(|| "This track cannot be played from any connected provider".into()));
-        }
-        // A direct preview URL needs no round trip.
+        // A direct URL the provider already gave us needs no round trip.
         if let Some(url) = &track.stream_url {
             if track.provider != "local" && !url.is_empty() {
                 return Ok(Resolved { url: url.clone(), kind: track.audio });
             }
         }
-        let provider = self
-            .provider_by_id(&track.provider)
-            .ok_or_else(|| format!("provider '{}' is not enabled", track.provider))?;
-        let target = provider
-            .resolve_stream(track)
-            .await
-            .map_err(|e| e.to_string())?;
-        Ok(Resolved { url: target.url, kind: target.kind })
+
+        let own_error = if track.audio == AudioKind::Unavailable {
+            track.reason.clone()
+        } else if let Some(provider) = self.provider_by_id(&track.provider) {
+            match provider.resolve_stream(track).await {
+                Ok(target) => return Ok(Resolved { url: target.url, kind: target.kind }),
+                Err(e) => Some(e.to_string()),
+            }
+        } else {
+            Some(format!("provider '{}' is not enabled", track.provider))
+        };
+
+        // Last resort: a fresh full-length extraction by name. Skipped for local
+        // files — those fail because the file is gone, not because the source is
+        // missing, and substituting a web stream for a missing local file would
+        // be the wrong song quietly playing.
+        if track.provider != "local" {
+            if let Some(web) = self.provider_by_id("web") {
+                if let Ok(target) = web.resolve_stream(track).await {
+                    return Ok(Resolved { url: target.url, kind: target.kind });
+                }
+            }
+        }
+
+        Err(own_error.unwrap_or_else(|| {
+            "This track cannot be played from any connected provider".into()
+        }))
     }
 
     /// Human-readable capability of a provider id (for the UI badges).
