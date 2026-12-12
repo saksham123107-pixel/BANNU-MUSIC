@@ -5,6 +5,7 @@ on:
     branches: [justmusic-import]
     paths:
       - .github/workflows/justmusic-port.yml
+      - desktop/package.json
   workflow_dispatch:
 
 permissions:
