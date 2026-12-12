@@ -3,8 +3,6 @@ name: Port Spotless into JustMusic
 on:
   push:
     branches: [main]
-    paths:
-      - .github/workflows/port-spotless.yml
 
 permissions:
   contents: write
