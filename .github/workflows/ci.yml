@@ -48,6 +48,21 @@ jobs:
       # before any cargo command runs.
       - run: npm ci
       - run: npx vite build
+      # `tauri-build` hard-errors when a declared sidecar (`externalBin`) is
+      # absent, so the same download the release workflow performs has to happen
+      # here too. A stub keeps a network blip from turning into a red CI run:
+      # the Rust tests never execute yt-dlp, they only need the file to exist.
+      - name: Provide yt-dlp sidecar stub
+        run: |
+          set -euo pipefail
+          mkdir -p src-tauri/binaries
+          target=src-tauri/binaries/yt-dlp-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 2 --max-time 120 \
+            -o "$target" \
+            https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux \
+            || printf '#!/bin/sh\nexit 1\n' > "$target"
+          chmod +x "$target"
+          ls -la src-tauri/binaries/
       # Formatting is reported, not enforced: the agent sandbox has no Rust
       # toolchain, so a human or the next run applies it.
       - name: Check formatting
