@@ -12,6 +12,7 @@
 //! and it behaves identically on Windows and Android without any FFI.
 
 pub mod aggregator;
+pub mod audio_server;
 pub mod byterange;
 pub mod cache;
 pub mod commands;
@@ -19,7 +20,6 @@ pub mod db;
 pub mod models;
 pub mod providers;
 pub mod state;
-pub mod stream_proxy;
 pub mod ytdlp;
 
 use state::AppState;
@@ -36,12 +36,9 @@ pub fn run() {
         .init();
 
     tauri::Builder::default()
-        // Provider audio is fetched in Rust and re-served same-origin. See
-        // stream_proxy.rs for why the webview cannot hit the CDNs directly.
-        .register_asynchronous_uri_scheme_protocol(
-            stream_proxy::PROTOCOL,
-            stream_proxy::handle_stream_request,
-        )
+        // Provider audio is fetched in Rust and re-served over real HTTP on
+        // loopback (see audio_server.rs). A custom protocol was tried first and
+        // WebView2 refused to load media from it.
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -71,7 +68,13 @@ pub fn run() {
             // Hand the state to Tauri first, then build providers from settings
             // via the managed handle (avoids using a moved value).
             app.manage(state);
-            app.manage(stream_proxy::StreamRegistry::new());
+
+            // Bind the loopback audio server before the window loads any audio.
+            // Blocking here is deliberate: the port must be known before the
+            // first resolve, and binding takes microseconds.
+            let server = tauri::async_runtime::block_on(audio_server::AudioServer::start())
+                .map_err(|e| format!("could not start the audio server: {e}"))?;
+            app.manage(server);
             app.state::<AppState>().rebuild_providers();
 
             tracing::info!("JustMusic core ready (cache: {})", cache_dir.display());

@@ -506,22 +506,26 @@ pub async fn resolve_track(
 
 /// Resolve a track to a URL the `<audio>` element can actually load.
 ///
-/// Remote tracks are routed through the Rust streaming proxy (`stream_proxy`)
-/// and come back as a same-origin URL. Pointing the element straight at a
-/// provider CDN is what broke playback for every song: the Audius stream
-/// endpoint redirects cross-origin to a node that sends no CORS headers, and
-/// the preview CDNs reject a webview request whose UA/Referer is not theirs.
-/// The proxy follows the redirect, sets the headers, and streams the bytes back
-/// from an origin the webview already trusts.
+/// Remote tracks come back as a `http://127.0.0.1:<port>/stream/<id>?t=<token>`
+/// URL served by `audio_server`. Two things made that necessary rather than
+/// pointing the element at the provider:
+///
+///   * Audius's stream endpoint redirects cross-origin to a node that sends no
+///     CORS headers, and a cross-origin media redirect without them is refused.
+///   * WebView2 would not load media from a Tauri custom protocol at all
+///     (`MEDIA_ERR_SRC_NOT_SUPPORTED` on every track), which is why the app now
+///     speaks plain HTTP to itself on loopback instead.
+///
+/// Local files keep using the asset protocol: no proxy, no re-encode.
 ///
 /// Local files keep using the asset protocol — no proxy, no re-encode.
 #[tauri::command]
 pub async fn resolve_stream_url(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
-    registry: State<'_, crate::stream_proxy::StreamRegistry>,
+    server: State<'_, std::sync::Arc<crate::audio_server::AudioServer>>,
     track: Track,
-) -> Result<crate::stream_proxy::StreamHandle, String> {
+) -> Result<crate::audio_server::StreamHandle, String> {
     if track.provider == "local" {
         let path = track
             .local_path
@@ -530,7 +534,7 @@ pub async fn resolve_stream_url(
         if let Some(parent) = PathBuf::from(&path).parent() {
             let _ = window.asset_protocol_scope().allow_directory(parent, true);
         }
-        return Ok(crate::stream_proxy::StreamHandle {
+        return Ok(crate::audio_server::StreamHandle {
             url: asset_url(&path),
             kind: "full".into(),
         });
@@ -544,30 +548,17 @@ pub async fn resolve_stream_url(
     }
 
     let resolved = state.agg().resolve(&track).await?;
-    if !crate::stream_proxy::should_proxy(&resolved.url) {
-        // Anything that is not an http(s) URL (an asset URL, say) is handed
-        // back untouched; the element already knows how to load it.
-        return Ok(crate::stream_proxy::StreamHandle {
+    // Anything that is not an http(s) URL (an asset URL, say) is handed back
+    // untouched; the element already knows how to load it.
+    if !(resolved.url.starts_with("http://") || resolved.url.starts_with("https://")) {
+        return Ok(crate::audio_server::StreamHandle {
             url: resolved.url,
             kind: resolved.kind.as_str().to_string(),
         });
     }
 
-    let id = registry.insert(resolved.url, Vec::new());
-    // Build the URL *here*, with Tauri's own converter. The frontend used to
-    // call `convertFileSrc` for this and pass `stream/<id>` as if it were a
-    // file path, which relies on that helper treating a relative path exactly
-    // like an absolute one. It does not everywhere: on Windows this produced a
-    // URL the webview handed to the media element and got
-    // MEDIA_ERR_SRC_NOT_SUPPORTED back, which is the "could not stream" toast.
-    // `convert_file_src` is Tauri's documented Rust equivalent and applies the
-    // platform rule itself (http://justmusic.localhost on Windows/Android,
-    // justmusic://localhost elsewhere).
-    let url = window
-        .convert_file_src(format!("stream/{id}"), Some(crate::stream_proxy::PROTOCOL))
-        .map_err(|e| format!("could not build the stream URL: {e}"))?
-        .to_string();
-    Ok(crate::stream_proxy::StreamHandle {
+    let url = server.register(resolved.url, Vec::new());
+    Ok(crate::audio_server::StreamHandle {
         url,
         kind: resolved.kind.as_str().to_string(),
     })

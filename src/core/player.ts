@@ -288,7 +288,7 @@ class Player {
     const name = track?.title ?? "this track";
     const raw = err instanceof Error ? err.message : String(err);
     if (/no supported source|not supported|MEDIA_ERR_SRC_NOT_SUPPORTED/i.test(raw)) {
-      return `Could not stream "${name}" — the source may be region-locked or offline`;
+      return `Could not load "${name}" — the audio source was rejected`;
     }
     if (/abort/i.test(raw)) return `Playback of "${name}" was interrupted`;
     return `Playback failed for "${name}"`;
