@@ -229,16 +229,12 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx vite build
 
-      # yt-dlp on Android is not a plain download: upstream publishes no official
-      # arm64 Android binary. Kept explicit and non-fatal so a missing extractor
-      # degrades the Web provider to a clean "unavailable" instead of failing the
-      # APK build. The other six providers are unaffected.
-      - name: yt-dlp sidecar (Android, best effort)
-        continue-on-error: true
-        run: |
-          mkdir -p src-tauri/binaries
-          echo "No official Android yt-dlp binary; the Web provider will report unavailable on Android."
-
+      # Android has no yt-dlp sidecar: upstream publishes no official arm64
+      # Android build, and an `externalBin` entry makes tauri-build look for the
+      # file before Gradle even starts. `tauri.android.conf.json` clears the
+      # list for this target only, so the Windows bundle keeps the extractor and
+      # the APK builds without it. The Web provider reports itself unavailable
+      # on Android; every other provider is unaffected.
       - name: Initialise Android project
         run: npx --yes @tauri-apps/cli@^2 android init --ci 2>&1 | tee android-init.log || true
 
