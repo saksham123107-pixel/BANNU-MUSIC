@@ -19,6 +19,7 @@ pub mod models;
 pub mod providers;
 pub mod state;
 pub mod stream_proxy;
+pub mod ytdlp;
 
 use state::AppState;
 use std::sync::Arc;
