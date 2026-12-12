@@ -11,7 +11,7 @@
   "author": "JustMusic contributors",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --config electron-builder.js"
+    "dist": "electron-builder --config electron-builder.js --win nsis --x64 --publish never --debug"
   },
   "devDependencies": {
     "electron": "^44.7.0",
