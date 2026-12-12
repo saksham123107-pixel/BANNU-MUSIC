@@ -157,6 +157,16 @@ jobs:
           if [ -z "$EXE" ]; then echo "::error::release exe not found"; exit 1; fi
           mkdir -p portable
           cp "$EXE" portable/JustMusic.exe
+          # Tauri strips the target triple when it copies a sidecar next to the
+          # exe. The portable zip has to do the same or the Web provider cannot
+          # find the extractor and silently reports itself unavailable.
+          SIDECAR=$(find src-tauri/target -name 'yt-dlp*.exe' -path '*release*' | head -1)
+          if [ -n "$SIDECAR" ]; then
+            cp "$SIDECAR" portable/yt-dlp.exe
+            echo "Bundled sidecar: $(basename "$SIDECAR")"
+          else
+            echo "::warning::yt-dlp sidecar was not found; the portable build will run without the Web provider"
+          fi
           printf '%s\n' \
             'JustMusic - portable build' \
             '=========================' \
