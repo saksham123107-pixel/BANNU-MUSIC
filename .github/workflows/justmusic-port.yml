@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           cp .github/workflows/justmusic-port.yml /tmp/justmusic-port.yml
           git clone --depth 1 https://github.com/Dj2Swagittarius/spotless.git /tmp/spotless
-          rsync -a --delete --exclude='.git' /tmp/spotless/ ./
+          rsync -a --delete --exclude='.git' --exclude='.github/workflows/***' /tmp/spotless/ ./
           mkdir -p .github/workflows
           cp /tmp/justmusic-port.yml .github/workflows/justmusic-port.yml
       - name: Rebrand text and package metadata
