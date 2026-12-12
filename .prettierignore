@@ -1,0 +1,13 @@
+node_modules
+.next
+data
+docs
+public
+dj-test
+package-lock.json
+next-env.d.ts
+*.tsbuildinfo
+.claude/
+test-env/
+desktop/dist
+desktop/package-lock.json

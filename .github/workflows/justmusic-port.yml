@@ -1,0 +1,146 @@
+name: Import and build JustMusic
+
+on:
+  push:
+    branches: [justmusic-import]
+    paths:
+      - .github/workflows/justmusic-port.yml
+      - desktop/package.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: justmusic-port-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import:
+    name: Import Spotless source and rebrand
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout destination branch
+        uses: actions/checkout@v4
+        with:
+          ref: justmusic-import
+          fetch-depth: 0
+      - name: Import upstream source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp .github/workflows/justmusic-port.yml /tmp/justmusic-port.yml
+          git clone --depth 1 https://github.com/Dj2Swagittarius/spotless.git /tmp/spotless
+          rsync -a --delete --exclude='.git' --exclude='.github/workflows/***' /tmp/spotless/ ./
+          mkdir -p .github/workflows
+          cp /tmp/justmusic-port.yml .github/workflows/justmusic-port.yml
+      - name: Rebrand text and package metadata
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          root = Path(".")
+          skip = {".git", "node_modules", ".next", "build", "dist", ".gradle"}
+          for p in root.rglob("*"):
+              if not p.is_file() or any(part in skip for part in p.parts):
+                  continue
+              if p.name == "LICENSE" or p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".icns", ".mp3", ".wav", ".flac", ".jar", ".keystore"}:
+                  continue
+              try:
+                  s = p.read_text(encoding="utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+              original = s
+              s = s.replace("Spotless", "JustMusic").replace("spotless", "justmusic")
+              s = s.replace("github.com/Dj2Swagittarius/justmusic", "github.com/Dj2Swagittarius/spotless")
+              if s != original:
+                  p.write_text(s, encoding="utf-8")
+          desktop_package = root / "desktop/package.json"
+          if desktop_package.exists():
+              data = json.loads(desktop_package.read_text(encoding="utf-8"))
+              data.setdefault("scripts", {})["dist"] = "electron-builder --config electron-builder.js --win nsis --x64 --publish never --debug"
+              desktop_package.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          readme = root / "README.md"
+          text = readme.read_text(encoding="utf-8")
+          credit = (
+              "\n\n---\n\n"
+              "## Upstream attribution\n\n"
+              "JustMusic is a rebranded derivative of [Spotless](https://github.com/Dj2Swagittarius/spotless), "
+              "originally created by lateshift.tech and contributors. The upstream MIT license is preserved "
+              "in [LICENSE](LICENSE); original copyright and attribution notices remain intact.\n"
+          )
+          if "## Upstream attribution" not in text:
+              readme.write_text(text.rstrip() + credit, encoding="utf-8")
+          PY
+      - name: Commit imported project
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- . ':!.github/workflows/justmusic-port.yml'
+          git commit -m "feat: import Spotless as JustMusic with full desktop and Android clients" || echo "No changes to commit"
+          git push origin HEAD:justmusic-import
+
+  web-android:
+    name: Build Next.js server and Android app
+    needs: import
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: justmusic-import
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install and validate web server
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+      - name: Configure Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Assemble Android
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew --no-daemon assembleDebug
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JustMusic-Android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  desktop-windows:
+    name: Build Windows desktop installer
+    needs: import
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: justmusic-import
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Electron dependencies
+        working-directory: desktop
+        run: npm install
+      - name: Package Windows desktop app
+        working-directory: desktop
+        run: |
+          npm run dist
+          if (!(Test-Path "dist")) { throw "electron-builder produced no desktop/dist output" }
+          Get-ChildItem -Recurse dist | Select-Object FullName, Length
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: JustMusic-Windows
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.msi
+          if-no-files-found: warn
